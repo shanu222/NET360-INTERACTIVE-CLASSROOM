@@ -346,7 +346,20 @@ export interface SessionInfo {
   size?: number;
   /** A meeting or a class (only changes the wording people see). */
   kind?: SessionKind;
+  /** 'scheduled' until the host starts it; then 'live'. */
+  state?: SessionState;
+  /** When the host planned it to start (ms epoch). Scheduled meetings only. */
+  startsAt?: number;
+  /** The link stops working after this (ms epoch), unless the meeting is still running. */
+  expiresAt?: number;
 }
+
+export type SessionState = 'scheduled' | 'live';
+
+/** Durations a host can pick when scheduling (minutes). */
+export const DURATIONS = [30, 45, 60, 90, 120, 180, 240, 480] as const;
+/** How far ahead a meeting can be scheduled. */
+export const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 3600_000;
 
 export type SessionKind = 'meeting' | 'class';
 

@@ -32,6 +32,8 @@ jobs:
         run: cat server.log
       - name: Restart test — a class survives a mid-lesson redeploy (local D1 stand-in)
         run: npm run test:restart
+      - name: Scheduling test — schedule, wait, start, change time, cancel, expire (local D1 stand-in)
+        run: npm run test:schedule
 
   server-image:
     runs-on: ubuntu-latest

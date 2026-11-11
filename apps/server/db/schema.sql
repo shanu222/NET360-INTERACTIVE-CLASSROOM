@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS class_sessions (
   teacher_uid   TEXT NOT NULL,
   teacher_name  TEXT NOT NULL,
   board_key     TEXT NOT NULL,
-  status        TEXT NOT NULL DEFAULT 'live',   -- live | ended
+  status        TEXT NOT NULL DEFAULT 'live',   -- scheduled | live | ended
   started_at    INTEGER NOT NULL,               -- ms epoch
   ended_at      INTEGER,
   last_active   INTEGER NOT NULL
@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS session_kind (
   session_id    TEXT PRIMARY KEY,
   kind          TEXT NOT NULL DEFAULT 'class'
 );
+
+-- Meetings scheduled for later: when they start and when the link expires.
+-- class_sessions.status is 'scheduled' until the host starts it.
+CREATE TABLE IF NOT EXISTS session_schedule (
+  session_id    TEXT PRIMARY KEY,
+  starts_at     INTEGER NOT NULL,               -- ms epoch
+  expires_at    INTEGER NOT NULL                -- ms epoch
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_expiry ON session_schedule (expires_at);
 
 -- Latest board state per lecture. Lets a class survive a server restart and keeps the
 -- notes after class. The board itself (gzip JSON) is in R2 at boards/<session_id>.json.gz

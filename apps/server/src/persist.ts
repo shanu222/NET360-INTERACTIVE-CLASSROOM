@@ -32,11 +32,24 @@ export const persist = {
     const i = s.info;
     write(
       `INSERT INTO class_sessions (id, code, subject, topic, teacher_uid, teacher_name, board_key, status, started_at, last_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'live', ?, ?)`,
-      [i.id, i.code, i.subject, i.topic, s.teacherUid, i.teacherName, s.boardKey, i.startedAt, Date.now()],
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [i.id, i.code, i.subject, i.topic, s.teacherUid, i.teacherName, s.boardKey, i.state === 'scheduled' ? 'scheduled' : 'live', i.startedAt, Date.now()],
     );
+    if (i.startsAt && i.expiresAt) this.schedule(s);
     write(`INSERT OR REPLACE INTO session_settings (session_id, size) VALUES (?, ?)`, [i.id, i.size ?? 40]);
     write(`INSERT OR REPLACE INTO session_kind (session_id, kind) VALUES (?, ?)`, [i.id, i.kind ?? 'class']);
+  },
+
+  /** A scheduled meeting's time (set when it's created or the host changes it). */
+  schedule(s: Session) {
+    const i = s.info;
+    write(`INSERT OR REPLACE INTO session_schedule (session_id, starts_at, expires_at) VALUES (?, ?, ?)`, [i.id, i.startsAt, i.expiresAt]);
+    write(`UPDATE class_sessions SET subject = ?, topic = ? WHERE id = ?`, [i.subject, i.topic, i.id]);
+  },
+
+  /** The host started a scheduled meeting. */
+  started(s: Session) {
+    write(`UPDATE class_sessions SET status = 'live', started_at = ?, last_active = ? WHERE id = ?`, [s.info.startedAt, Date.now(), s.info.id]);
   },
 
   chat(s: Session, m: ChatMessage) {
@@ -65,7 +78,7 @@ export const persist = {
 export async function erase(sessionId: string) {
   dirty.delete(sessionId);
   if (!dbEnabled) return;
-  for (const table of ['board_snapshots', 'chat_messages', 'session_participants', 'hand_raises', 'session_settings', 'session_kind']) {
+  for (const table of ['board_snapshots', 'chat_messages', 'session_participants', 'hand_raises', 'session_settings', 'session_kind', 'session_schedule']) {
     await query(`DELETE FROM ${table} WHERE session_id = ?`, [sessionId]).catch((e) => console.error(`[db] erase ${table}:`, (e as Error).message));
   }
   await query(`DELETE FROM class_sessions WHERE id = ?`, [sessionId]).catch((e) => console.error('[db] erase session:', (e as Error).message));
@@ -81,7 +94,15 @@ export async function purgeOld(): Promise<number> {
   if (!dbEnabled) return 0;
   let n = 0;
   try {
-    const old = await query<{ id: string }>(`SELECT id FROM class_sessions WHERE status != 'live' OR last_active < ?`, [Date.now() - config.sessionIdleMs]);
+    const now = Date.now();
+    // Over: ended; scheduled but past its expiry; or live, idle too long and past any expiry.
+    const old = await query<{ id: string }>(
+      `SELECT s.id FROM class_sessions s LEFT JOIN session_schedule t ON t.session_id = s.id
+       WHERE s.status = 'ended'
+          OR (s.status = 'scheduled' AND (t.expires_at IS NULL OR t.expires_at < ?))
+          OR (s.status = 'live' AND s.last_active < ? AND (t.expires_at IS NULL OR t.expires_at < ?))`,
+      [now, now - config.sessionIdleMs, now],
+    );
     for (const { id } of old) {
       if (store.get(id) && !store.get(id)!.ended) continue;
       await erase(id);
@@ -89,7 +110,7 @@ export async function purgeOld(): Promise<number> {
     }
     await query(`DELETE FROM session_participants`);
     await query(`DELETE FROM hand_raises`);
-    for (const t of ['board_snapshots', 'chat_messages', 'session_settings', 'session_kind']) {
+    for (const t of ['board_snapshots', 'chat_messages', 'session_settings', 'session_kind', 'session_schedule']) {
       await query(`DELETE FROM ${t} WHERE session_id NOT IN (SELECT id FROM class_sessions)`);
     }
   } catch (e) {
@@ -195,20 +216,25 @@ interface Row {
   teacher_name: string;
   board_key: string;
   started_at: number;
+  status: string;
+  starts_at: number | null;
+  expires_at: number | null;
   size: number | null;
   kind: string | null;
   location: 'r2' | 'd1' | null;
   data: string | null;
 }
 
-/** Bring back classes that were live when the server stopped, with their boards. */
+/** Bring back meetings that were live (with their boards) or scheduled when the server stopped. */
 export async function restoreLiveSessions(): Promise<number> {
   if (!dbEnabled) return 0;
+  const now = Date.now();
   const rows = await query<Row>(
-    `SELECT s.id, s.code, s.subject, s.topic, s.teacher_uid, s.teacher_name, s.board_key, s.started_at, c.size, k.kind, b.location, b.data
-     FROM class_sessions s LEFT JOIN board_snapshots b ON b.session_id = s.id LEFT JOIN session_settings c ON c.session_id = s.id LEFT JOIN session_kind k ON k.session_id = s.id
-     WHERE s.status = 'live' AND s.last_active > ?`,
-    [Date.now() - config.sessionIdleMs],
+    `SELECT s.id, s.code, s.subject, s.topic, s.teacher_uid, s.teacher_name, s.board_key, s.started_at, s.status, t.starts_at, t.expires_at, c.size, k.kind, b.location, b.data
+     FROM class_sessions s LEFT JOIN board_snapshots b ON b.session_id = s.id LEFT JOIN session_settings c ON c.session_id = s.id
+       LEFT JOIN session_kind k ON k.session_id = s.id LEFT JOIN session_schedule t ON t.session_id = s.id
+     WHERE (s.status = 'live' AND (s.last_active > ? OR t.expires_at > ?)) OR (s.status = 'scheduled' AND t.expires_at > ?)`,
+    [now - config.sessionIdleMs, now, now],
   );
   for (const r of rows) {
     let board: BoardState | undefined;
@@ -224,7 +250,12 @@ export async function restoreLiveSessions(): Promise<number> {
     }
     const restored = store.adopt(
       {
-        info: { id: r.id, code: r.code, subject: r.subject, topic: r.topic, teacherName: r.teacher_name, startedAt: r.started_at, size: r.size ?? 40, kind: r.kind === 'meeting' ? 'meeting' : 'class' },
+        info: {
+          id: r.id, code: r.code, subject: r.subject, topic: r.topic, teacherName: r.teacher_name, startedAt: r.started_at,
+          size: r.size ?? 40, kind: r.kind === 'meeting' ? 'meeting' : 'class',
+          state: r.status === 'scheduled' ? 'scheduled' : 'live',
+          ...(r.starts_at && r.expires_at ? { startsAt: r.starts_at, expiresAt: r.expires_at } : {}),
+        },
         teacherUid: r.teacher_uid,
         boardKey: r.board_key,
       },

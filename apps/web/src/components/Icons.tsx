@@ -51,4 +51,9 @@ export const Icon = {
   zoom: () => (<svg viewBox="0 0 24 24" {...P}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5M11 8.5v5M8.5 11h5" /></svg>),
   walk: () => (<svg viewBox="0 0 24 24" {...P}><circle cx="13" cy="4.5" r="1.8" /><path d="M10 21l2.5-6.5L15 17v4M9 11.5l2-3.5 3.5 1.5 2 3M12.5 14.5L11 9" /></svg>),
   check: () => (<svg viewBox="0 0 24 24" {...P}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>),
+  calendar: () => (<svg viewBox="0 0 24 24" {...P}><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>),
+  clock: () => (<svg viewBox="0 0 24 24" {...P}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>),
+  edit: () => (<svg viewBox="0 0 24 24" {...P}><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>),
+  copy: () => (<svg viewBox="0 0 24 24" {...P}><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" /><path d="M15.5 8.5V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7.5a2 2 0 002 2h2.5" /></svg>),
+  trash: () => (<svg viewBox="0 0 24 24" {...P}><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" /></svg>),
 };

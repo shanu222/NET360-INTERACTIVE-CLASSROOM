@@ -26,7 +26,7 @@ import { mayTeach, userFromRequest, verifyUser } from './auth.ts';
 import { store, type Session } from './store.ts';
 import { mediaParticipants, mediaToken, setAllow } from './media.ts';
 import { dropSlides, loadSlide, saveSlide } from './slides.ts';
-import { BOARD_MODES, CLASS_SIZES, MAX_CLASS, MAX_SLIDES, SLIDE_RE, validRect } from '@net360/protocol';
+import { BOARD_MODES, CLASS_SIZES, DURATIONS, MAX_CLASS, MAX_SCHEDULE_AHEAD_MS, MAX_SLIDES, SLIDE_RE, validRect } from '@net360/protocol';
 import { migrate } from './db.ts';
 import { erase, flushAll, persist, purgeOld, restoreLiveSessions, startSnapshots } from './persist.ts';
 import { padKeyFor } from './passes.ts';
@@ -42,7 +42,7 @@ app.use((req, res, next) => {
   if (origin && originAllowed(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Dev-User');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
@@ -103,9 +103,69 @@ app.post('/api/sessions', async (req, res) => {
   const asked = Number(req.body?.size);
   const size = (CLASS_SIZES as readonly number[]).includes(asked) ? asked : CLASS_SIZES[0];
   const kind = req.body?.kind === 'class' ? 'class' : 'meeting';
-  const s = store.create(user, subject, topic, size, kind);
+  let plan: { startsAt: number; expiresAt: number } | undefined;
+  if (req.body?.startsAt != null) {
+    const p = planFrom(req.body);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    plan = p;
+  }
+  const s = store.create(user, subject, topic, size, kind, plan);
   persist.sessionCreated(s);
   res.json({ session: s.info, boardKey: s.boardKey, padKey: padKeyFor(s.boardKey) });
+});
+
+/** A start time and duration from the request → when it starts and when its link expires. */
+function planFrom(body: any): { startsAt: number; expiresAt: number } | { error: string } {
+  const startsAt = Math.round(Number(body?.startsAt));
+  const minutes = Number(body?.duration);
+  const now = Date.now();
+  if (!Number.isFinite(startsAt)) return { error: 'Choose a date and time.' };
+  if (startsAt < now - 5 * 60_000) return { error: 'That time has already passed. Choose a later time.' };
+  if (startsAt > now + MAX_SCHEDULE_AHEAD_MS) return { error: 'You can schedule up to 90 days ahead.' };
+  if (!(DURATIONS as readonly number[]).includes(minutes)) return { error: 'Choose how long it will last.' };
+  return { startsAt, expiresAt: startsAt + minutes * 60_000 };
+}
+
+/** Is the host's own screen open in this meeting? */
+const hostIn = (s: Session) => (io.sockets.adapter.rooms.get(teacherRoom(s))?.size ?? 0) > 0;
+store.hostOnline = hostIn;
+
+/** The host's meetings: live now, and scheduled for later. */
+app.get('/api/sessions/mine', async (req, res) => {
+  const user = await userFromRequest(req);
+  if (!user) return res.status(401).json({ error: 'Sign in first.' });
+  res.json({
+    sessions: store.forHost(user.uid).map((s) => ({ ...s.info, present: s.cls.present, hostIn: hostIn(s) })),
+  });
+});
+
+/** The host changes a scheduled meeting's name, agenda or time. */
+app.patch('/api/sessions/:id', async (req, res) => {
+  const user = await userFromRequest(req);
+  const s = store.get(req.params.id);
+  if (!s || s.ended) return res.status(404).json({ error: 'This meeting no longer exists.' });
+  if (!user || user.uid !== s.teacherUid) return res.status(403).json({ error: 'Only the host can change this.' });
+  if (req.body?.subject != null) s.info.subject = String(req.body.subject).trim().slice(0, 80) || s.info.subject;
+  if (req.body?.topic != null) s.info.topic = String(req.body.topic).slice(0, 120);
+  if (req.body?.startsAt != null) {
+    if (s.info.state !== 'scheduled') return res.status(409).json({ error: 'It has already started, so its time can’t change.' });
+    const p = planFrom(req.body);
+    if ('error' in p) return res.status(400).json({ error: p.error });
+    Object.assign(s.info, p);
+  }
+  persist.schedule(s);
+  res.json({ session: s.info });
+});
+
+/** The host cancels a scheduled meeting (or closes one that's running). */
+app.delete('/api/sessions/:id', async (req, res) => {
+  const user = await userFromRequest(req);
+  const s = store.get(req.params.id);
+  if (!s || s.ended) return res.json({ ok: true });
+  if (!user || user.uid !== s.teacherUid) return res.status(403).json({ error: 'Only the host can cancel this.' });
+  if (s.info.state === 'scheduled') store.remove(s.info.id, 'cancelled');
+  else endMeeting(s);
+  res.json({ ok: true });
 });
 
 /** Teacher re-opening their console: returns the board key again. */
@@ -120,8 +180,22 @@ app.get('/api/sessions/:id/owner', async (req, res) => {
 /** Look up a class by its join code (shown before the student enters). */
 app.get('/api/join/:code', (req, res) => {
   const s = store.byJoinCode(req.params.code);
-  if (!s || s.ended) return res.status(404).json({ error: 'No live class with that code.' });
-  res.json({ session: s.info, present: s.cls.present });
+  if (!s || s.ended) {
+    const g = store.goneCode(req.params.code);
+    if (g) {
+      const thing = g.kind === 'class' ? 'class' : 'meeting';
+      const error = g.why === 'expired' ? `This ${thing} link has expired.` : g.why === 'cancelled' ? `The host cancelled this ${thing}.` : `This ${thing} has ended.`;
+      return res.status(410).json({ error, gone: g.why, subject: g.subject, kind: g.kind });
+    }
+    return res.status(404).json({ error: 'No live class with that code.' });
+  }
+  if (s.info.state === 'scheduled' && s.info.expiresAt && Date.now() > s.info.expiresAt) {
+    store.remove(s.info.id, 'expired');
+    const thing = s.info.kind === 'class' ? 'class' : 'meeting';
+    return res.status(410).json({ error: `This ${thing} link has expired.`, gone: 'expired', subject: s.info.subject, kind: s.info.kind });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ session: s.info, present: s.cls.present, now: Date.now() });
 });
 
 /** LiveKit token (Phase 4 media). Works with LiveKit Cloud or self-hosted. */
@@ -326,6 +400,10 @@ io.use(async (socket, next) => {
   const auth = (socket.handshake.auth ?? {}) as SocketAuth;
   const s = store.get(String(auth.sessionId ?? ''));
   if (!s || s.ended) return next(new Error('This class has ended or does not exist.'));
+  if (s.info.state === 'scheduled' && s.info.expiresAt && Date.now() > s.info.expiresAt) {
+    store.remove(s.info.id, 'expired');
+    return next(new Error('This class has ended or does not exist.'));
+  }
   const data = socket.data as SocketData;
   data.sessionId = s.info.id;
   data.clientId = String(auth.clientId ?? socket.id).slice(0, 40);
@@ -340,6 +418,10 @@ io.use(async (socket, next) => {
     if (auth.padKey !== padKeyFor(s.boardKey)) return next(new Error('This writing pad link is not valid for the class.'));
     Object.assign(data, { role: 'teacher', uid: s.teacherUid, name: s.info.teacherName });
     return next();
+  }
+  // Before the host starts a scheduled meeting, participants wait on the join page.
+  if (s.info.state === 'scheduled' && !auth.idToken && !auth.dev) {
+    return next(new Error(`NOT_STARTED: This ${s.info.kind === 'class' ? 'class' : 'meeting'} has not started yet.`));
   }
   // Students join with their name and the code the teacher shared — no sign-in.
   if (auth.guest) {
@@ -362,6 +444,15 @@ io.use(async (socket, next) => {
   }
   // The teacher's account opened from a student screen joins as a separate student.
   const uid = user.uid === s.teacherUid && !isTeacher ? `${user.uid}#student` : user.uid;
+  if (s.info.state === 'scheduled') {
+    if (!isTeacher) return next(new Error(`NOT_STARTED: This ${s.info.kind === 'class' ? 'class' : 'meeting'} has not started yet.`));
+    // The host opening it starts it (early or on time), like Zoom.
+    s.info.state = 'live';
+    s.info.startedAt = Date.now();
+    s.cls.live = true;
+    s.lastActive = Date.now();
+    persist.started(s);
+  }
   if (!isTeacher && classFull(s, uid)) return next(new Error('This class is full.'));
   Object.assign(data, { role: isTeacher ? 'teacher' : 'student', uid, name: user.name });
   next();
@@ -612,15 +703,7 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
 
   socket.on('end', () => {
     if (role !== 'teacher') return;
-    if (s.ended) return;
-    s.ended = true;
-    s.cls.live = false;
-    io.to(room(s)).emit('ended');
-    // Then close everyone's connection to it (each screen also leaves on its own).
-    setTimeout(() => io.in(room(s)).disconnectSockets(true), 1500).unref();
-    // Screens fetch any slides they haven't shown yet (for saving notes), then
-    // everything of this meeting is erased from the server.
-    setTimeout(() => store.remove(s.info.id), ERASE_AFTER_END_MS).unref();
+    endMeeting(s);
   });
 
   socket.on('disconnect', () => {
@@ -632,6 +715,19 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
     pushPresence(s);
   });
 });
+
+/** The host ends the meeting: it ends for everyone, then is erased. */
+function endMeeting(s: Session) {
+  if (s.ended) return;
+  s.ended = true;
+  s.cls.live = false;
+  io.to(room(s)).emit('ended');
+  // Then close everyone's connection to it (each screen also leaves on its own).
+  setTimeout(() => io.in(room(s)).disconnectSockets(true), 1500).unref();
+  // Screens fetch any slides they haven't shown yet (for saving notes), then
+  // everything of this meeting is erased from the server.
+  setTimeout(() => store.remove(s.info.id), ERASE_AFTER_END_MS).unref();
+}
 
 /* ------------------------------------------------------------------ */
 /* Start & stop                                                        */

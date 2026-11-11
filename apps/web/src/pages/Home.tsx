@@ -7,6 +7,9 @@ import { api } from '../lib/api.ts';
 import { SignIn } from '../components/SignIn.tsx';
 import { Lobby } from '../components/Lobby.tsx';
 import { Icon } from '../components/Icons.tsx';
+import { MyMeetings, ScheduleFields, Scheduled, planProblem, planTime, type Plan } from '../components/Meetings.tsx';
+import { nextSlot, toInputs } from '../lib/when.ts';
+import type { SessionInfo } from '@net360/protocol';
 
 const remembered = <T,>(key: string, ok: (v: string) => T | null, fallback: T): T => {
   try {
@@ -39,6 +42,10 @@ export default function Home() {
   );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [when, setWhen] = useState<'now' | 'later'>(() => (params.has('schedule') ? 'later' : 'now'));
+  const [plan, setPlan] = useState<Plan>(() => ({ ...toInputs(nextSlot()), duration: 60 }));
+  const [scheduled, setScheduled] = useState<SessionInfo | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const thing = kind === 'meeting' ? 'meeting' : 'class';
 
   const join = (e: FormEvent) => {
@@ -54,6 +61,18 @@ export default function Home() {
     remember('n360.kind', kind);
     try {
       const name = title.trim();
+      if (when === 'later') {
+        const t = planTime(plan);
+        const p = planProblem(plan);
+        if (p || t == null) throw new Error(p);
+        const r = await api.startClass(await headers(), name, topic.trim(), size, kind, { startsAt: t, duration: plan.duration });
+        setScheduled(r.session);
+        setTitle('');
+        setTopic('');
+        setRefresh((n) => n + 1);
+        setBusy(false);
+        return;
+      }
       const r = await api.startClass(await headers(), name, topic.trim(), size, kind);
       nav(`/host/${r.session.id}`, { state: { boardKey: r.boardKey, padKey: r.padKey } });
     } catch (ex) {
@@ -72,7 +91,7 @@ export default function Home() {
             Meeto<em>360</em>
           </span>
         </div>
-        <h1 className="card__title">{tab === 'join' ? 'Join a meeting or class' : 'Create a meeting or class'}</h1>
+        <h1 className="card__title">{tab === 'join' ? 'Join a meeting or class' : scheduled ? 'Scheduled' : 'Create a meeting or class'}</h1>
         <p className="card__lede">
           {tab === 'join'
             ? 'Enter the code the host shared with you. No account needed.'
@@ -114,6 +133,8 @@ export default function Home() {
           <div className="card__loading" />
         ) : !user ? (
           <SignIn prompt="Sign in to host. Participants won’t need an account." />
+        ) : scheduled ? (
+          <Scheduled session={scheduled} onDone={() => setScheduled(null)} />
         ) : (
           <form className="stack" onSubmit={start}>
             <div className="who">
@@ -164,12 +185,22 @@ export default function Home() {
                 {size <= 40 ? 'A room for up to 40.' : size <= 60 ? 'A larger room for up to 64.' : size <= 150 ? 'A lecture room for 150.' : size <= 300 ? 'A hall for 300.' : 'An auditorium for 500.'}
               </span>
             </fieldset>
-            <button className="btn btn--primary btn--wide" disabled={busy || title.trim().length < 2}>
-              {busy ? `Opening your ${thing}…` : `Start ${thing}`}
+            <div className="whenpick" role="radiogroup" aria-label="When?">
+              <button type="button" role="radio" aria-checked={when === 'now'} className={when === 'now' ? 'is-on' : ''} onClick={() => setWhen('now')}>
+                <Icon.video /> Start now
+              </button>
+              <button type="button" role="radio" aria-checked={when === 'later'} className={when === 'later' ? 'is-on' : ''} onClick={() => setWhen('later')}>
+                <Icon.calendar /> Schedule for later
+              </button>
+            </div>
+            {when === 'later' && <ScheduleFields plan={plan} onChange={setPlan} />}
+            <button className="btn btn--primary btn--wide" disabled={busy || title.trim().length < 2 || (when === 'later' && !!planProblem(plan))}>
+              {when === 'later' ? (busy ? 'Scheduling…' : `Schedule ${thing}`) : busy ? `Opening your ${thing}…` : `Start ${thing}`}
             </button>
             {err && <p className="form-error">{err}</p>}
           </form>
         )}
+        {tab === 'create' && ready && user && <MyMeetings headers={headers} refresh={refresh} />}
       </motion.div>
     </Lobby>
   );

@@ -1753,3 +1753,97 @@ svg { display: block; }
 .ended--tv { width: min(560px, 90vw); padding: 44px; } .ended--tv h2 { font-size: clamp(26px, 2.4vw, 44px); } .ended--tv p { font-size: clamp(16px, 1.2vw, 22px); }
 .stagev__full { top: 6px; right: 6px; bottom: auto; }
 .stagev.is-full .stagev__full { top: 14px; right: 14px; bottom: auto; }
+
+/* ---------------------------------------------------------------- */
+/* Scheduling: create later, your meetings, waiting for the host     */
+/* ---------------------------------------------------------------- */
+.whenpick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 13px; background: var(--ivory-2); }
+.whenpick button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 0;
+  height: 38px; padding: 0 10px; border: 0; border-radius: 10px; background: none;
+  font-size: 14px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
+}
+.whenpick button svg { width: 18px; height: 18px; flex: none; }
+.whenpick button.is-on { background: #fffaf2; color: var(--ink); box-shadow: 0 2px 8px -3px rgba(42, 33, 25, 0.35); }
+.whenpick button.is-on svg { color: var(--amber-deep); }
+@media (max-width: 380px) { .whenpick button { font-size: 13px; gap: 5px; } }
+
+.when { display: grid; gap: 10px; }
+.when__row { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; }
+.when__hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
+.when__hint.is-bad { color: #b4382f; }
+.field select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%); background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+
+.invbtns { display: grid; gap: 8px; }
+.invbtns__cal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.invbtns__cal .btn { font-size: 13px; padding: 0 8px; gap: 6px; text-decoration: none; }
+.invbtns__cal .btn svg { width: 16px; height: 16px; }
+.invbtns .btn svg { width: 18px; height: 18px; }
+
+.scheduled { gap: 14px; }
+.scheduled__ok { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(63, 157, 106, 0.12); }
+.scheduled__ok span:last-child { display: grid; gap: 2px; }
+.scheduled__ok strong { font-size: 15px; color: #255c3e; }
+.scheduled__ok small { font-size: 13px; color: #3b6a50; line-height: 1.4; }
+.scheduled__tick { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #3f9d6a; color: #fff; }
+.scheduled__tick svg { width: 18px; height: 18px; stroke-width: 2.4; }
+.scheduled__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* The host's meetings, under the create form */
+.mymeet { margin-top: 22px; padding-top: 18px; border-top: 1px solid rgba(42, 33, 25, 0.1); display: grid; gap: 10px; }
+.mymeet__title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+.mymeet__title svg { width: 16px; height: 16px; }
+.mymeet__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.mcard { display: grid; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #fffaf2; border: 1px solid rgba(42, 33, 25, 0.1); }
+.mcard--live { border-color: rgba(229, 72, 77, 0.35); box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.07); }
+.mcard--solo { background: var(--ivory-2); border: 0; }
+.mcard__main { display: grid; gap: 3px; min-width: 0; text-align: left; }
+.mcard__status { display: inline-flex; align-items: center; gap: 6px; justify-self: start; height: 22px; padding: 0 9px; border-radius: 99px; background: var(--ivory-2); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.mcard__status.is-live { background: rgba(229, 72, 77, 0.1); color: #b4382f; }
+.mcard__status.is-soon { background: rgba(242, 180, 76, 0.22); color: #8a5a12; }
+.mcard__status.is-due { background: rgba(63, 157, 106, 0.14); color: #2c6e4a; }
+.mcard__status .live-dot { width: 7px; height: 7px; }
+.mcard__title { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcard__topic { font-size: 13px; color: var(--ink-2); }
+.mcard__when { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.mcard__when svg { width: 15px; height: 15px; flex: none; color: var(--ink-soft); }
+.mcard__code { font-size: 12.5px; color: var(--ink-soft); }
+.mcard__code b { font-family: ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: 0.12em; color: var(--ink); }
+.mcard__actions { display: flex; align-items: center; gap: 6px; }
+.mcard__actions .btn { flex: 1; max-width: 140px; }
+.mcard__row { display: flex; gap: 8px; flex-wrap: wrap; }
+.mcard__edit { display: grid; gap: 10px; }
+.mcard__confirm p { margin: 0 0 8px; font-size: 14px; }
+.iconbtn { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 1px solid rgba(42, 33, 25, 0.14); border-radius: 10px; background: #fff; color: var(--ink-2); }
+.iconbtn:hover { border-color: var(--amber-deep); color: var(--ink); }
+.iconbtn svg { width: 17px; height: 17px; }
+
+/* Waiting for a scheduled meeting to start */
+.pill--soon { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 99px; background: rgba(242, 180, 76, 0.2); color: #8a5a12; font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pill--soon svg { width: 15px; height: 15px; }
+.waitcard__time { display: grid; gap: 3px; justify-items: center; width: 100%; margin: 10px 0 14px; padding: 14px 12px; border-radius: 16px; background: var(--slate, #1c2a27); color: #f4ede0; }
+.waitcard__label { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(244, 237, 224, 0.7); }
+.waitcard__when { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.waitcard__zone { font-size: 12px; color: rgba(244, 237, 224, 0.6); }
+.waitcard__count { margin-top: 6px; font-size: 14px; color: rgba(244, 237, 224, 0.85); }
+.waitcard__count b { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 17px; color: var(--amber); letter-spacing: 0.04em; }
+.waitcard__count.is-due { color: var(--amber); font-size: 13.5px; line-height: 1.4; }
+.waitcard__waiting { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(63, 157, 106, 0.12); text-align: left; }
+.waitcard__waiting span:last-child { display: grid; gap: 2px; }
+.waitcard__waiting strong { font-size: 14.5px; color: #255c3e; }
+.waitcard__waiting small { font-size: 13px; color: #3b6a50; line-height: 1.4; }
+.waitcard__cal { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin: 2px 0 8px; font-size: 13px; color: var(--ink-soft); }
+.waitcard__cal a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
+.spinner { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(63, 157, 106, 0.25); border-top-color: #3f9d6a; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* A link that no longer works */
+.gone { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(242, 180, 76, 0.16); text-align: left; }
+.gone svg { flex: none; width: 24px; height: 24px; color: #8a5a12; }
+.gone span { display: grid; gap: 2px; }
+.gone strong { font-size: 14.5px; color: #6d4610; }
+.gone small { font-size: 13px; color: #8a5a12; }
+
+/* The card grows to fit the meetings list without leaving the screen */
+.card.home { max-height: calc(100dvh - 32px); overflow-y: auto; }

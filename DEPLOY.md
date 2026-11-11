@@ -182,6 +182,16 @@ To try the split setup locally: run the server with `ALLOWED_ORIGINS=http://loca
    `https://meeto360.com` to Authorized JavaScript origins and
    `https://meeto360.com/__/auth/handler` to Authorized redirect URIs.
 
+## Scheduled meetings
+
+Hosts can **Start now** or **Schedule for later** (date, time and duration, up to 90 days ahead).
+
+- The invite link and code work from the moment it's scheduled until its end time. Hosts can add it to Google Calendar or Outlook/Apple Calendar.
+- Anyone who opens the link early sees **"Not started yet"**, with the start time in their own time zone and a countdown. After entering their name they join automatically when the host starts.
+- The host starts it from **Your meetings and classes** (on the Create tab), on time or early. They can change the time or cancel it there too. A cancelled link says so.
+- When the end time passes and nobody is in it, the meeting closes and the link says it has expired. A meeting that's still running is never cut off by its end time.
+- Scheduled meetings are kept in D1 (table `session_schedule`), so they survive server updates. Without D1, they last only until the server restarts.
+
 ## Privacy: what Meeto360 keeps
 
 Shared content is temporary and belongs to the meeting:
@@ -192,5 +202,6 @@ Shared content is temporary and belongs to the meeting:
 | Shared screens, voice | Streamed live through LiveKit; never recorded | Not stored |
 | Whiteboard, private messages | D1 / R2, only so a live meeting survives a server update | Erased when the meeting ends (or after 12 hours idle) |
 | Attendance, raised hands | Not recorded | — |
+| A scheduled meeting's name, time and code | D1, so it survives server updates | Erased when it ends, is cancelled or expires |
 
 Each screen fetches any remaining slides when the meeting ends, so participants can still save their notes as a PDF on their own device. The server clears leftovers from earlier versions on start and every hour (old slide images and boards in R2, attendance rows in D1).

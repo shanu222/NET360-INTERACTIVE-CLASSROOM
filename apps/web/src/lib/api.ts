@@ -17,17 +17,31 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
 }
 
 export const api = {
-  startClass: (headers: Record<string, string>, subject: string, topic: string, size: number, kind: 'meeting' | 'class' = 'class') =>
+  startClass: (
+    headers: Record<string, string>,
+    subject: string,
+    topic: string,
+    size: number,
+    kind: 'meeting' | 'class' = 'class',
+    plan?: { startsAt: number; duration: number },
+  ) =>
     call<{ session: SessionInfo; boardKey: string; padKey: string }>('/api/sessions', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ subject, topic, size, kind }),
+      body: JSON.stringify({ subject, topic, size, kind, ...(plan ?? {}) }),
     }),
+  mine: (headers: Record<string, string>) => call<{ sessions: MySession[] }>('/api/sessions/mine', { headers }),
+  update: (headers: Record<string, string>, id: string, changes: { subject?: string; topic?: string; startsAt?: number; duration?: number }) =>
+    call<{ session: SessionInfo }>(`/api/sessions/${id}`, { method: 'PATCH', headers, body: JSON.stringify(changes) }),
+  cancel: (headers: Record<string, string>, id: string) => call<{ ok: true }>(`/api/sessions/${id}`, { method: 'DELETE', headers }),
   owner: (headers: Record<string, string>, id: string) =>
     call<{ session: SessionInfo; boardKey: string; padKey: string }>(`/api/sessions/${id}/owner`, { headers }),
   me: (headers: Record<string, string>) => call<{ name: string; email: string | null; canTeach: boolean }>('/api/me', { headers }),
-  lookup: (code: string) => call<{ session: SessionInfo; present: number }>(`/api/join/${encodeURIComponent(code)}`),
+  lookup: (code: string) => call<{ session: SessionInfo; present: number; now?: number }>(`/api/join/${encodeURIComponent(code)}`, { cache: 'no-store' }),
 };
+
+/** One of the host's own meetings (live now or scheduled). */
+export type MySession = SessionInfo & { present: number; hostIn: boolean };
 
 /** Join and board links always point at the web app (this origin), not the API server. */
 export const joinUrl = (code: string) => `${location.origin}/join?code=${code}`;

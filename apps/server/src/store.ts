@@ -48,18 +48,29 @@ class Store {
   private byId = new Map<string, Session>();
   private byCode = new Map<string, string>();
 
-  create(teacher: { uid: string; name: string }, subject: string, topic: string, size = 40, kind: 'meeting' | 'class' = 'class'): Session {
+  create(
+    teacher: { uid: string; name: string },
+    subject: string,
+    topic: string,
+    size = 40,
+    kind: 'meeting' | 'class' = 'class',
+    plan?: { startsAt: number; expiresAt: number },
+  ): Session {
     let code = makeCode();
-    while (this.byCode.has(code)) code = makeCode();
+    while (this.byCode.has(code) || this.gone.has(code)) code = makeCode();
     const id = nanoid(12);
     const s: Session = {
-      info: { id, code, subject, topic, teacherName: teacher.name, startedAt: Date.now(), size, kind },
+      info: {
+        id, code, subject, topic, teacherName: teacher.name, startedAt: Date.now(), size, kind,
+        state: plan ? 'scheduled' : 'live',
+        ...(plan ? { startsAt: plan.startsAt, expiresAt: plan.expiresAt } : {}),
+      },
       teacherUid: teacher.uid,
       boardKey: nanoid(24),
       board: emptyBoard(),
       log: [],
       roster: new Map(),
-      cls: { showJoin: true, present: 0, live: true },
+      cls: { showJoin: true, present: 0, live: !plan },
       ended: false,
       lastActive: Date.now(),
       chats: [],
@@ -81,7 +92,7 @@ class Store {
       // The event log is not persisted: reconnecting clients get a snapshot (epoch changed).
       log: [],
       roster: new Map(),
-      cls: { showJoin: !board || board.order.length === 0, present: 0, live: true },
+      cls: { showJoin: !board || board.order.length === 0, present: 0, live: saved.info.state !== 'scheduled' },
       ended: false,
       lastActive: Date.now(),
       chats: [],
@@ -122,26 +133,61 @@ class Store {
     return idx < 0 ? [] : s.log.slice(idx);
   }
 
+  /** Every meeting a host has that hasn't ended: live ones first, then upcoming by start time. */
+  forHost(uid: string): Session[] {
+    return [...this.byId.values()]
+      .filter((s) => s.teacherUid === uid && !s.ended)
+      .sort((a, b) => (a.info.state === 'live' ? 0 : 1) - (b.info.state === 'live' ? 0 : 1) || (a.info.startsAt ?? a.info.startedAt) - (b.info.startsAt ?? b.info.startedAt));
+  }
+
+  /**
+   * Codes of meetings that closed recently, so a late visitor is told why
+   * ("expired", "cancelled", "ended") instead of "no such code". Kept for a day.
+   */
+  private gone = new Map<string, { why: GoneReason; at: number; subject: string; kind?: 'meeting' | 'class' }>();
+
+  goneCode(code: string) {
+    return this.gone.get(code.toUpperCase());
+  }
+
   /** Forget a meeting entirely. */
-  remove(id: string) {
+  remove(id: string, why: GoneReason = 'ended') {
     const s = this.byId.get(id);
     if (!s) return;
     this.byId.delete(id);
     if (this.byCode.get(s.info.code) === id) this.byCode.delete(s.info.code);
+    this.gone.set(s.info.code, { why, at: Date.now(), subject: s.info.subject, kind: s.info.kind });
     this.onRemove?.(id);
   }
 
   /** Called when a meeting is forgotten (to erase its slides and saved data). */
   onRemove?: (id: string) => void;
 
-  /** Meetings left idle for a long time are closed and erased. */
+  /**
+   * Meetings left idle for a long time are closed and erased. A scheduled
+   * meeting waits for its host until its link expires; a meeting still running
+   * with people in it is never cut off by its expiry time.
+   */
   sweep() {
     const now = Date.now();
     for (const [id, s] of this.byId) {
-      if (now - s.lastActive > config.sessionIdleMs) this.remove(id);
+      const exp = s.info.expiresAt;
+      if (s.info.state === 'scheduled') {
+        if (exp && now > exp) this.remove(id, 'expired');
+        continue;
+      }
+      const someoneIn = [...s.roster.values()].some((r) => r.online) || this.hostOnline?.(s);
+      if (exp && now > exp && !someoneIn && now - s.lastActive > 15 * 60_000) this.remove(id, 'expired');
+      else if (now - s.lastActive > config.sessionIdleMs && !someoneIn) this.remove(id, exp && now > exp ? 'expired' : 'ended');
     }
+    for (const [code, g] of this.gone) if (now - g.at > 24 * 3600_000) this.gone.delete(code);
   }
+
+  /** Set by the server: whether the host has a screen open in this meeting. */
+  hostOnline?: (s: Session) => boolean;
 }
 
+export type GoneReason = 'ended' | 'expired' | 'cancelled';
+
 export const store = new Store();
-setInterval(() => store.sweep(), 10 * 60_000).unref();
+setInterval(() => store.sweep(), 60_000).unref();

@@ -457,7 +457,8 @@ export default function Student() {
           onHome={() => nav('/')}
         />
       )}
-      {room.status === 'error' && (
+      {room.status === 'error' && /NOT_STARTED/.test(room.error ?? '') && <ToWaiting code={code} />}
+      {room.status === 'error' && !/NOT_STARTED/.test(room.error ?? '') && (
         <div className="veil">
           <div className="veil__card">
             <h2>Couldn't join</h2>
@@ -532,8 +533,18 @@ export default function Student() {
 }
 
 /** Turn server messages into wording students understand. */
+/** Someone opened a scheduled meeting before it started: send them to its waiting page. */
+function ToWaiting({ code }: { code: string | null }) {
+  const nav = useNavigate();
+  useEffect(() => {
+    nav(code ? `/join?code=${code}` : '/join', { replace: true });
+  }, [nav, code]);
+  return null;
+}
+
 export function friendly(msg: string | null, who: 'student' | 'teacher' = 'student'): string {
   if (!msg) return 'Please try again in a moment.';
+  if (/NOT_STARTED/.test(msg)) return 'It hasn’t started yet. You’ll go to the waiting page.';
   if (/class is full/i.test(msg)) return 'This meeting is full (500 people). Ask the host to start another one.';
   if (/wrong class code|class code/i.test(msg)) return 'That code doesn’t match. Use the code the host shared with you.';
   if (/your name|join again/i.test(msg)) return 'Please enter your name and the code again.';

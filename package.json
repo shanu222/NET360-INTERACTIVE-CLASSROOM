@@ -18,6 +18,7 @@
     "test:present": "tsx scripts/present-test.ts",
     "test:modes": "tsx scripts/modes-test.ts",
     "test:capacity": "tsx scripts/capacity-test.ts",
+    "test:schedule": "tsx scripts/schedule-test.ts",
     "db:local": "node scripts/d1-local.mjs"
   },
   "devDependencies": {
