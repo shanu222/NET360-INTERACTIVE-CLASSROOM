@@ -1886,7 +1886,7 @@ svg { display: block; }
 /* ---------------------------------------------------------------
    Reporting, removing, agreeing to the terms
    --------------------------------------------------------------- */
-.agree { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); cursor: pointer; }
+.agree { display: flex; text-align: left; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); cursor: pointer; }
 .agree input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--oak-dark); }
 .agree a { color: var(--oak-dark); }
 .veil--sheet { z-index: 70; }
