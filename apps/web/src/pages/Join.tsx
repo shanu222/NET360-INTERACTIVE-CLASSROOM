@@ -1,3 +1,4 @@
+import { isApp } from '../lib/native.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -7,7 +8,7 @@ import { api } from '../lib/api.ts';
 import { Icon } from '../components/Icons.tsx';
 import { Lobby } from '../components/Lobby.tsx';
 import { lastName, rememberCode, rememberName } from '../lib/code.ts';
-import { countdown, fmtTime, fmtWhen, googleCalendarUrl, icsUrl, zoneName } from '../lib/when.ts';
+import { countdown, fmtTime, fmtWhen, googleCalendarUrl, icsUrl, openIcs, zoneName } from '../lib/when.ts';
 
 /** Pull a class code from a scanned join URL or a typed code. */
 function codeFrom(text: string): string | null {
@@ -356,7 +357,7 @@ function WaitCard({
         <div className="waitcard__cal">
           <span>Add to calendar:</span>
           <a href={g} target="_blank" rel="noreferrer">Google</a>
-          <a href={ics} download={`${session.subject.replace(/[^\w -]+/g, '').trim() || thing}.ics`}>Outlook / Apple</a>
+          <a href={ics} download={`${session.subject.replace(/[^\w -]+/g, '').trim() || thing}.ics`} onClick={(e) => { if (isApp) { e.preventDefault(); void openIcs(session, `${session.subject.replace(/[^\w -]+/g, '').trim() || thing}.ics`); } }}>Outlook / Apple</a>
         </div>
       )}
       <button className="link" onClick={onWrong}>

@@ -26,10 +26,26 @@ export const config = {
    *   Cloud:       LIVEKIT_URL=wss://<project>.livekit.cloud
    *   Self-hosted: LIVEKIT_URL=wss://livekit.your-domain.com (or ws://localhost:7880 with docker compose)
    */
-  livekit: {
-    url: env.LIVEKIT_URL ?? '',
-    apiKey: env.LIVEKIT_API_KEY ?? '',
-    apiSecret: env.LIVEKIT_API_SECRET ?? '',
+  livekit: [
+    { name: 'main', url: env.LIVEKIT_URL ?? '', key: env.LIVEKIT_API_KEY ?? '', secret: env.LIVEKIT_API_SECRET ?? '', maxPeople: Number(env.LIVEKIT_MAX_PEOPLE ?? 0) },
+    // Optional second server: classes move to it when the main one is down or full.
+    { name: 'backup', url: env.LIVEKIT_BACKUP_URL ?? '', key: env.LIVEKIT_BACKUP_API_KEY ?? '', secret: env.LIVEKIT_BACKUP_API_SECRET ?? '', maxPeople: 0 },
+  ].filter((s) => s.url && s.key && s.secret),
+
+  /** Paid plans: bought in the Android app (Google Play), checked with RevenueCat. */
+  billing: {
+    /** RevenueCat secret API key (v1). */
+    revenuecatKey: env.REVENUECAT_SECRET_KEY ?? '',
+    /** The Authorization header RevenueCat sends with its webhooks. */
+    webhookAuth: env.REVENUECAT_WEBHOOK_AUTH ?? '',
+    /** Public Android SDK key, handed to the app. */
+    androidKey: env.REVENUECAT_ANDROID_KEY ?? '',
+    /** "1" turns the limits on. Leave off until the plans can be bought. */
+    enforce: env.BILLING_ENFORCE === '1',
+    /** The app's Google Play page, once it is published. */
+    appUrl: env.ANDROID_APP_URL ?? '',
+    /** Only for tests against a local stand-in. */
+    revenuecatApi: (env.REVENUECAT_API_BASE ?? 'https://api.revenuecat.com').replace(/\/+$/, ''),
   },
 
   /** Sessions with no activity for this long are removed from memory. */
@@ -88,4 +104,4 @@ export function originAllowed(origin: string | undefined): boolean {
 }
 
 export const authMode: 'firebase' | 'dev' = config.firebase.projectId ? 'firebase' : 'dev';
-export const mediaEnabled = Boolean(config.livekit.url && config.livekit.apiKey && config.livekit.apiSecret);
+export const mediaEnabled = config.livekit.length > 0;

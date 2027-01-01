@@ -135,6 +135,28 @@ Add to Railway → Variables, then redeploy:
 
 Check: `/api/health` shows `"audio": true`. Until these are set, the audio buttons stay hidden.
 
+### Backup audio
+
+Set `LIVEKIT_BACKUP_URL`, `LIVEKIT_BACKUP_API_KEY` and `LIVEKIT_BACKUP_API_SECRET` on Railway
+(LiveKit Cloud project `meeto360`). The server checks both audio servers every 20 seconds and moves
+live meetings to the one that answers. `/api/health` lists both under `audioServers`.
+
+## Plans and the Android app
+
+Plans are sold only in the Android app (Google Play, through RevenueCat). The website never takes a
+payment; the same Google account unlocks both.
+
+1. Google Play: subscriptions `meeto360_starter`, `meeto360_pro` and `meeto360_campus`, each with a monthly base plan.
+2. RevenueCat: entitlements `starter`, `pro` and `campus`, and a current offering holding the three products.
+   Webhook: `https://<railway address>/api/billing/revenuecat`, with the `REVENUECAT_WEBHOOK_AUTH` text as its Authorization header.
+3. Railway: `REVENUECAT_SECRET_KEY`, `REVENUECAT_ANDROID_KEY`, `REVENUECAT_WEBHOOK_AUTH`, `ANDROID_APP_URL`.
+4. Only when a test purchase has worked: `BILLING_ENFORCE=1`.
+
+Build: put the `VITE_*` values in the environment, then `npm run build`, `npx cap sync android` in `apps/web`,
+and `./gradlew bundleRelease assembleRelease` in `apps/web/android`. Signing needs `android/keystore.properties`,
+which is never committed. Google sign-in works only for signing keys whose SHA-1 is in the Firebase project,
+including the one Google Play signs with.
+
 ## Troubleshooting
 
 | Symptom | Fix |

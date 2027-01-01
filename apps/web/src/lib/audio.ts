@@ -89,17 +89,49 @@ export function useClassAudio(
   heardRef.current = heard;
 
   const available = Boolean(audio?.available);
+  /** Counts up to join again: after losing the audio server, or when the class moved to another. */
+  const [attempt, setAttempt] = useState(0);
+  const tries = useRef(0);
+  /** My microphone should be on (it comes back by itself after a reconnect). */
+  const wantMic = useRef(false);
+  const setMicRef = useRef<(on: boolean) => Promise<void>>(async () => undefined);
+
+  useEffect(() => {
+    if (!socket) return;
+    const moved = () => {
+      tries.current = 0;
+      setAttempt((n) => n + 1);
+    };
+    const muted = () => {
+      wantMic.current = false;
+    };
+    socket.on('mediaMove', moved);
+    socket.on('mutedByTeacher', muted);
+    return () => {
+      socket.off('mediaMove', moved);
+      socket.off('mutedByTeacher', muted);
+    };
+  }, [socket]);
 
   useEffect(() => {
     if (!socket || !ready || !available) return;
     let cancelled = false;
     let room: Room | null = null;
+    let retry = 0;
+    /** Try again soon, telling the server so it can move the class if its audio server is down. */
+    const again = (server?: number) => {
+      if (cancelled || retry) return;
+      setStatus(tries.current >= 3 ? 'error' : 'connecting');
+      if (server !== undefined) socket.emit('mediaFail', server);
+      const wait = Math.min(20_000, 1500 * 2 ** tries.current++);
+      retry = window.setTimeout(() => setAttempt((n) => n + 1), wait + Math.random() * 800);
+    };
     setStatus('connecting');
 
     void (async () => {
       const lk = await import('livekit-client');
       const join = () =>
-        new Promise<{ url: string; token: string } | { error: string }>((res) => socket.emit('mediaJoin', res));
+        new Promise<{ url: string; token: string; server: number } | { error: string }>((res) => socket.emit('mediaJoin', res));
       const r = await join();
       if (cancelled) return;
       if ('error' in r) {
@@ -170,7 +202,10 @@ export function useClassAudio(
         })
         .on(RoomEvent.TrackMuted, (pub, p) => {
           // The teacher switched my microphone or screen off from the server.
-          if (p === room!.localParticipant && pub.source === Track.Source.Microphone) setMicOn(false);
+          if (p === room!.localParticipant && pub.source === Track.Source.Microphone) {
+            setMicOn(false);
+            wantMic.current = false;
+          }
           if (p === room!.localParticipant && pub.source === Track.Source.ScreenShare) stopMyShare();
           refreshTeacher();
           refreshScreen();
@@ -201,32 +236,43 @@ export function useClassAudio(
           if (p !== room!.localParticipant) return;
           const perms = room!.localParticipant.permissions;
           if (!perms) return;
-          if (!allows(perms, SRC_MIC)) setMicOn(false);
+          if (!allows(perms, SRC_MIC)) {
+            setMicOn(false);
+            wantMic.current = false;
+          }
           if (!allows(perms, SRC_SCREEN)) stopMyShare();
         })
         .on(RoomEvent.ActiveSpeakersChanged, (ps) => setSpeaking(new Set(ps.map((p) => p.identity))))
         .on(RoomEvent.AudioPlaybackStatusChanged, () => setNeedsTap(!room!.canPlaybackAudio))
         .on(RoomEvent.Reconnecting, () => setStatus('connecting'))
         .on(RoomEvent.Reconnected, () => setStatus('on'))
-        .on(RoomEvent.Disconnected, () => {
-          if (!cancelled) setStatus('error');
+        .on(RoomEvent.Disconnected, (why) => {
           setMicOn(false);
+          if (cancelled || !joined) return;
+          // Opened again on another screen, or taken out: stay out.
+          if (why === lk.DisconnectReason.DUPLICATE_IDENTITY || why === lk.DisconnectReason.PARTICIPANT_REMOVED) return setStatus('error');
+          again(r.server);
         });
+      let joined = false;
 
       try {
         await room.connect(r.url, r.token, { autoSubscribe: true });
         if (cancelled) return room.disconnect();
+        joined = true;
+        tries.current = 0;
         setStatus('on');
         setNeedsTap(!room.canPlaybackAudio);
         refreshTeacher();
         refreshScreen();
+        if (wantMic.current) void setMicRef.current(true);
       } catch {
-        if (!cancelled) setStatus('error');
+        again(r.server);
       }
     })();
 
     return () => {
       cancelled = true;
+      clearTimeout(retry);
       void room?.disconnect();
       roomRef.current = null;
       for (const el of els.current) el.remove();
@@ -236,7 +282,7 @@ export function useClassAudio(
       setScreen(null);
       setStatus('off');
     };
-  }, [socket, ready, available, watchOnly]);
+  }, [socket, ready, available, watchOnly, attempt]);
 
   const shareScreen = useCallback(async (on: boolean) => {
     const room = roomRef.current;
@@ -265,6 +311,7 @@ export function useClassAudio(
     if (!room) return;
     const lk = await import('livekit-client');
     const lp = room.localParticipant;
+    wantMic.current = on;
     setMicError(null);
     setMicBusy(true);
     try {
@@ -285,6 +332,7 @@ export function useClassAudio(
       }
     } catch (e) {
       setMicOn(false);
+      wantMic.current = false;
       void lp.setMicrophoneEnabled(false).catch(() => undefined);
       const msg = String((e as Error)?.message ?? e);
       setMicError(
@@ -298,6 +346,8 @@ export function useClassAudio(
       setMicBusy(false);
     }
   }, []);
+
+  setMicRef.current = setMic;
 
   const setHeard = useCallback((on: boolean) => {
     setHeardState(on);

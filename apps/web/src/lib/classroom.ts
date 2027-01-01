@@ -12,6 +12,8 @@ export type ChatItem = ChatMessage & { pending?: boolean; failed?: boolean; /** 
 export type Status = 'connecting' | 'live' | 'reconnecting' | 'ended' | 'error';
 
 export interface Classroom {
+  /** A message from the server for everyone here ("10 minutes left"). */
+  notice: { text: string; at: number } | null;
   status: Status;
   error: string | null;
   /** The meeting ended: when, and whether this screen was in it then. */
@@ -74,6 +76,7 @@ export function useClassroom(
   const [seen, setSeen] = useState<Record<string, number>>({});
   const [audio, setAudio] = useState<AudioState | null>(null);
   const [present, setPresent] = useState<PresentState | null>(null);
+  const [notice, setNotice] = useState<{ text: string; at: number } | null>(null);
   const [typing, setTyping] = useState<Record<string, number>>({});
   const sockRef = useRef<Socket<ServerToClient, ClientToServer> | null>(null);
   const meRef = useRef<string>('');
@@ -172,6 +175,7 @@ export function useClassroom(
     );
     s.on('audio', setAudio);
     s.on('present', setPresent);
+    s.on('notice', (text) => setNotice({ text, at: Date.now() }));
     s.on('typing', (from) => setTyping((t) => ({ ...t, [from]: Date.now() + 3500 })));
     s.on('ended', () => {
       setEnded({ at: Date.now(), live: true });
@@ -230,5 +234,5 @@ export function useClassroom(
     };
   }, []);
 
-  return { status, error, ended, welcome, cls, roster, people, hand, chats, audio, present, seen, typing, ...actions, board, socket };
+  return { status, error, ended, welcome, cls, roster, people, hand, chats, audio, present, seen, typing, notice, ...actions, board, socket };
 }

@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { CLASS_SIZES, CODE_ALPHABET, type SessionKind } from '@net360/protocol';
+import { CLASS_SIZES, CODE_ALPHABET, FREE_CLASS, planById, type BillingState, type SessionKind } from '@net360/protocol';
 import { useAuth } from '../lib/auth.tsx';
-import { api } from '../lib/api.ts';
+import { api, ApiError } from '../lib/api.ts';
 import { SignIn } from '../components/SignIn.tsx';
 import { Lobby } from '../components/Lobby.tsx';
 import { Icon } from '../components/Icons.tsx';
@@ -46,6 +46,21 @@ export default function Home() {
   const [plan, setPlan] = useState<Plan>(() => ({ ...toInputs(nextSlot()), duration: 60 }));
   const [scheduled, setScheduled] = useState<SessionInfo | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [needPlan, setNeedPlan] = useState(false);
+  const [billing, setBilling] = useState<BillingState | null>(null);
+  useEffect(() => {
+    if (!user) return setBilling(null);
+    headers()
+      .then((h) => api.billing(h))
+      .then(setBilling)
+      .catch(() => setBilling(null)); // the server still checks when a class is created
+  }, [user, headers, refresh]);
+  const myPlan = planById(billing?.plan);
+  /** Largest size this host can choose now (everything while limits are off). */
+  const most = billing?.enforced ? (myPlan?.people ?? FREE_CLASS.people) : Infinity;
+  useEffect(() => {
+    if (size > most) setSize([...CLASS_SIZES].reverse().find((n) => n <= most) ?? CLASS_SIZES[0]);
+  }, [size, most]);
   const thing = kind === 'meeting' ? 'meeting' : 'class';
 
   const join = (e: FormEvent) => {
@@ -57,6 +72,7 @@ export default function Home() {
     e.preventDefault();
     setBusy(true);
     setErr('');
+    setNeedPlan(false);
     remember('n360.size', String(size));
     remember('n360.kind', kind);
     try {
@@ -77,6 +93,7 @@ export default function Home() {
       nav(`/host/${r.session.id}`, { state: { boardKey: r.boardKey, padKey: r.padKey } });
     } catch (ex) {
       const m = (ex as Error).message;
+      setNeedPlan(ex instanceof ApiError && ex.status === 402);
       setErr(/not allowed|not set up/i.test(m) ? 'This account can’t host here. Sign in with another account.' : m);
       setBusy(false);
     }
@@ -147,6 +164,14 @@ export default function Home() {
                 Sign out
               </button>
             </div>
+            {billing?.enforced && (
+              <div className="planline">
+                <span>
+                  {myPlan ? <><b>{myPlan.name}</b> plan: up to {myPlan.people} people</> : billing.freeUsed ? 'You have used your free class.' : <>Your first one is free: up to {FREE_CLASS.people} people, {FREE_CLASS.minutes} minutes</>}
+                </span>
+                <Link to="/plans">{myPlan ? 'My plan' : 'Plans'}</Link>
+              </div>
+            )}
             <div className="kindpick" role="radiogroup" aria-label="What are you hosting?">
               {(['meeting', 'class'] as const).map((k) => (
                 <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'is-on' : ''} onClick={() => setKind(k)}>
@@ -176,7 +201,7 @@ export default function Home() {
               <legend>Participants expected (up to)</legend>
               <div className="sizes__row" role="radiogroup" aria-label="Participants expected">
                 {CLASS_SIZES.map((n) => (
-                  <button key={n} type="button" role="radio" aria-checked={size === n} className={size === n ? 'is-on' : ''} onClick={() => setSize(n)}>
+                  <button key={n} type="button" role="radio" aria-checked={size === n} className={size === n ? 'is-on' : ''} disabled={n > most} onClick={() => setSize(n)}>
                     {n}
                   </button>
                 ))}
@@ -198,9 +223,18 @@ export default function Home() {
               {when === 'later' ? (busy ? 'Scheduling…' : `Schedule ${thing}`) : busy ? `Opening your ${thing}…` : `Start ${thing}`}
             </button>
             {err && <p className="form-error">{err}</p>}
+            {needPlan && (
+              <Link className="btn btn--ghost btn--wide" to="/plans">
+                See plans
+              </Link>
+            )}
           </form>
         )}
         {tab === 'create' && ready && user && <MyMeetings headers={headers} refresh={refresh} />}
+        <p className="plans__legal">
+          <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link>
+          {user && <> · <Link to="/delete-account">Delete account</Link></>}
+        </p>
       </motion.div>
     </Lobby>
   );

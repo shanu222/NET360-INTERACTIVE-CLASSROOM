@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { FirebaseApp } from 'firebase/app';
 import type { Auth, User as FbUser } from 'firebase/auth';
 import { apiPath } from './env.ts';
+import { forgetGoogle, googleIdToken, isApp } from './native.ts';
+import { api } from './api.ts';
 
 /**
  * Sign-in for Meeto360.
@@ -34,6 +36,10 @@ interface AuthCtx {
   authError: string | null;
   signInDev: (name: string) => void;
   signOut: () => Promise<void>;
+  /** Delete my account and what Meeto360 keeps about me (asks Google who I am again first). */
+  deleteAccount: () => Promise<void>;
+  /** RevenueCat's public key for the Android app (null = plans can't be bought yet). */
+  storeKey: string | null;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -103,12 +109,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Identity | null>(null);
   const [fb, setFb] = useState<{ app: FirebaseApp; auth: Auth; mod: typeof import('firebase/auth') } | null>(null);
   const [fbUser, setFbUser] = useState<FbUser | null>(null);
+  const [storeKey, setStoreKey] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     let unsub = () => {};
     (async () => {
-      let cfg = { authMode: 'dev' as 'firebase' | 'dev', media: false };
+      let cfg: { authMode: 'firebase' | 'dev'; media: boolean; billing?: { androidKey: string | null } } = { authMode: 'dev', media: false };
       try {
         cfg = await (await fetch(apiPath('/api/config'))).json();
       } catch {
@@ -116,6 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setMode(cfg.authMode);
       setMedia(cfg.media);
+      setStoreKey(cfg.billing?.androidKey ?? null);
       if (cfg.authMode === 'firebase') {
         if (!fbConfig.apiKey) {
           console.error('Server expects Firebase sign-in, but VITE_FIREBASE_* is not set for the web app.');
@@ -127,10 +135,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Google popup synchronously on click (browsers block late popups).
         const mod = await import('firebase/auth');
         const app = initializeApp(fbConfig);
-        const auth = mod.getAuth(app);
+        // The app has no pop-ups or redirects: Google sign-in is Android's own (see native.ts).
+        const auth = isApp ? mod.initializeAuth(app, { persistence: [mod.indexedDBLocalPersistence, mod.browserLocalPersistence] }) : mod.getAuth(app);
         setFb({ app, auth, mod });
         // Finish a redirect sign-in (fallback path) and surface its errors.
-        mod.getRedirectResult(auth).catch((e) => setAuthError(authMessage(e)));
+        if (!isApp) mod.getRedirectResult(auth).catch((e) => setAuthError(authMessage(e)));
         unsub = mod.onAuthStateChanged(auth, (u) => {
           setFbUser(u);
           setUser(u ? { uid: u.uid, name: u.displayName || u.email?.split('@')[0] || 'Host', email: u.email ?? undefined } : null);
@@ -151,6 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const signInWithGoogle = useCallback((): Promise<void> => {
     if (!fb) return Promise.reject(new Error('Sign-in is still loading — try again in a moment.'));
+    if (isApp) {
+      return googleIdToken()
+        .then((t) => fb.mod.signInWithCredential(fb.auth, fb.mod.GoogleAuthProvider.credential(t)))
+        .then(() => undefined)
+        .catch((e: { code?: string; message?: string }) => {
+          throw new Error(e?.code?.startsWith('auth/') ? authMessage(e) : e?.message || authMessage(e));
+        });
+    }
     const provider = new fb.mod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     return fb.mod
@@ -218,6 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (fb) await fb.mod.signOut(fb.auth);
+    if (isApp) await forgetGoogle(); // so the next sign-in can choose another account
     sessionStorage.removeItem(DEV_UID);
     setUser(null);
   }, [fb]);
@@ -234,9 +252,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {};
   }, [socketAuth]);
 
+  const deleteAccount = useCallback(async () => {
+    if (!fb || !fbUser) throw new Error('Sign in first.');
+    // Firebase deletes an account only right after a sign-in.
+    try {
+      if (isApp) await fb.mod.reauthenticateWithCredential(fbUser, fb.mod.GoogleAuthProvider.credential(await googleIdToken()));
+      else await fb.mod.reauthenticateWithPopup(fbUser, new fb.mod.GoogleAuthProvider());
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'auth/user-mismatch') throw new Error('Choose the same Google account you are signed in with.');
+      throw new Error((e as { code?: string })?.code?.startsWith('auth/') ? authMessage(e) : (e as Error).message);
+    }
+    await api.deleteAccount({ Authorization: `Bearer ${await fbUser.getIdToken()}` });
+    await fb.mod.deleteUser(fbUser);
+  }, [fb, fbUser]);
+
   const value = useMemo(
-    () => ({ ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut }),
-    [ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut],
+    () => ({ ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut, deleteAccount, storeKey }),
+    [ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut, deleteAccount, storeKey],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

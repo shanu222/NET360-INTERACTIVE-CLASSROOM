@@ -87,3 +87,27 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   at            INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_session ON chat_messages (session_id, at);
+
+-- Limits a session runs under (the host's plan, or the free class). NULL = no limit.
+CREATE TABLE IF NOT EXISTS session_limits (
+  session_id    TEXT PRIMARY KEY,
+  max_people    INTEGER,
+  max_minutes   INTEGER
+);
+
+-- What each host has paid for: a copy of RevenueCat's record, keyed by account ID.
+CREATE TABLE IF NOT EXISTS host_plans (
+  uid           TEXT PRIMARY KEY,
+  plan          TEXT,                           -- starter | pro | campus | NULL
+  expires_at    INTEGER NOT NULL DEFAULT 0,     -- ms epoch
+  renews        INTEGER NOT NULL DEFAULT 0,
+  checked_at    INTEGER NOT NULL
+);
+
+-- Who has used their one free class (a one-way hash of the email address).
+CREATE TABLE IF NOT EXISTS free_classes (
+  host_key      TEXT PRIMARY KEY,
+  session_id    TEXT NOT NULL,
+  used_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_free_session ON free_classes (session_id);

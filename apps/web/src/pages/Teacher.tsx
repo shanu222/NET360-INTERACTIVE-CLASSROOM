@@ -16,7 +16,7 @@ import { Icon } from '../components/Icons.tsx';
 import { StatusPill, friendly } from './Student.tsx';
 import { words } from '../lib/words.ts';
 import { Ended } from '../components/Ended.tsx';
-import { Classroom3D, can3d, prefers3d, roomStudents } from '../lib/webgl.ts';
+import { Classroom3D, can3d, prefers3d, useRoomPlan } from '../lib/webgl.ts';
 import { Lobby } from '../components/Lobby.tsx';
 import { ChatPop, ChatThread, useIncoming, useUnread } from '../components/Chat.tsx';
 import { useClassAudio } from '../lib/audio.ts';
@@ -41,6 +41,7 @@ export default function Teacher() {
   // Pen tablet detection: browsers report a tablet stylus as pointerType "pen".
   const [tablet, setTablet] = useState({ seen: false, pressure: false });
   const room = useClassroom(sessionId, { enabled: Boolean(user), as: 'teacher' });
+  const plan3d = useRoomPlan(room.welcome?.session, room.people);
   const [, setRenderer] = useState<BoardRenderer | null>(null);
   const view = useBoardView(room.board);
   const [pen, setPen] = useState<PenSettings>({ tool: 'pen', color: INK.chalk, width: 4.4 });
@@ -248,6 +249,13 @@ export default function Teacher() {
     const t = window.setTimeout(() => setJoined((j) => j.slice(names.length)), 4000);
     return () => clearTimeout(t);
   }, [room.roster, room.welcome]);
+
+  useEffect(() => {
+    if (!room.notice) return;
+    setAudioNote(room.notice.text);
+    const t = window.setTimeout(() => setAudioNote(''), 8000);
+    return () => clearTimeout(t);
+  }, [room.notice]);
 
   const notes = useSaveNotes(
     () => ({ state: room.board.state, info: room.welcome?.session }),
@@ -656,7 +664,7 @@ export default function Teacher() {
                 {can3d() && (
                   <div className="classview">
                     <Suspense fallback={null}>
-                      <Classroom3D view="classview" students={roomStudents(info?.size, room.people)} people={room.people} teacherName={null} showNames />
+                      <Classroom3D view="classview" students={plan3d.students} table={plan3d.table} people={room.people} teacherName={plan3d.table ? (info?.teacherName ?? null) : null} showNames />
                     </Suspense>
                     {room.people.length === 0 && <p className="classview__empty">Participants take a seat as they join</p>}
                   </div>
@@ -850,7 +858,7 @@ export default function Teacher() {
         <Suspense fallback={<div className="stage3d__loading" />}>
           <Classroom3D
             view="teacher"
-            students={roomStudents(info?.size, room.people)}
+            students={plan3d.students} table={plan3d.table}
             board={room.board}
             people={room.people}
             teacherName={info?.teacherName ?? null}

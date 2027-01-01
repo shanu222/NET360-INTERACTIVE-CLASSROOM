@@ -1,5 +1,5 @@
 import { classSize } from '@net360/protocol';
-import { lazy } from 'react';
+import { lazy, useRef } from 'react';
 
 /** The 3D classroom loads separately, so sign-in and the board appear instantly. */
 export const Classroom3D = lazy(() => import('../three/Classroom3D.tsx'));
@@ -29,4 +29,19 @@ export function roomStudents(size: number | undefined, people: { seat: number }[
   let seated = 0;
   for (const p of people) seated = Math.max(seated, p.seat + 1);
   return classSize(size, seated);
+}
+
+/** Sizes a round table comes in, so it always looks full rather than half empty. */
+const TABLES = [8, 16, 24, 40, 60, 150, 300, 500];
+
+/**
+ * How the 3D room is set out: a class has desks for the size the teacher chose;
+ * a meeting has a round table that grows as people join (and doesn't shrink
+ * again when someone leaves, so the room isn't rebuilt over and over).
+ */
+export function useRoomPlan(info: { size?: number; kind?: 'meeting' | 'class' } | undefined, people: { seat: number }[]): { students: number; table: boolean } {
+  const most = useRef(0);
+  if (info?.kind !== 'meeting') return { students: roomStudents(info?.size, people), table: false };
+  for (const p of people) most.current = Math.max(most.current, p.seat + 1);
+  return { students: TABLES.find((n) => n >= most.current) ?? 500, table: true };
 }

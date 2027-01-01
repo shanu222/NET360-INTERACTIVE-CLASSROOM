@@ -4,3 +4,10 @@ dist
 .env.local
 *.log
 .DS_Store
+
+# Android builds and signing
+*.jks
+*.keystore
+keystore.properties
+.playwright-mcp/
+.kotlin/

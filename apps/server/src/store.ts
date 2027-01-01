@@ -37,6 +37,10 @@ export interface Session {
   present: { uid: string | null; requests: Map<string, string> };
   /** Slide images uploaded in this class. */
   slides: number;
+  /** Which audio server this class is on (see media.ts); null until someone joins the audio. */
+  media: { server: number | null; movedAt: number; failed: Map<string, number> };
+  /** Time warnings already given (free class). */
+  warned: Set<number>;
 }
 
 /**
@@ -55,10 +59,10 @@ class Store {
     size = 40,
     kind: 'meeting' | 'class' = 'class',
     plan?: { startsAt: number; expiresAt: number },
+    id = nanoid(12),
   ): Session {
     let code = makeCode();
     while (this.byCode.has(code) || this.gone.has(code)) code = makeCode();
-    const id = nanoid(12);
     const s: Session = {
       info: {
         id, code, subject, topic, teacherName: teacher.name, startedAt: Date.now(), size, kind,
@@ -78,6 +82,8 @@ class Store {
       audio: { open: false, allowed: new Set(), blocked: new Set() },
       present: { uid: null, requests: new Map() },
       slides: 0,
+      media: { server: null, movedAt: 0, failed: new Map() },
+      warned: new Set(),
     };
     this.byId.set(id, s);
     this.byCode.set(code, id);
@@ -100,10 +106,16 @@ class Store {
       audio: { open: false, allowed: new Set(), blocked: new Set() },
       present: { uid: null, requests: new Map() },
       slides: 0,
+      media: { server: null, movedAt: 0, failed: new Map() },
+      warned: new Set(),
     };
     this.byId.set(s.info.id, s);
     this.byCode.set(s.info.code, s.info.id);
     return s;
+  }
+
+  all(): Session[] {
+    return [...this.byId.values()];
   }
 
   get(id: string) {
@@ -157,11 +169,11 @@ class Store {
     this.byId.delete(id);
     if (this.byCode.get(s.info.code) === id) this.byCode.delete(s.info.code);
     this.gone.set(s.info.code, { why, at: Date.now(), subject: s.info.subject, kind: s.info.kind });
-    this.onRemove?.(id);
+    this.onRemove?.(id, s.info.state === 'scheduled');
   }
 
   /** Called when a meeting is forgotten (to erase its slides and saved data). */
-  onRemove?: (id: string) => void;
+  onRemove?: (id: string, neverStarted: boolean) => void;
 
   /**
    * Meetings left idle for a long time are closed and erased. A scheduled

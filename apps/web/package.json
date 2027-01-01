@@ -9,8 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
     "@net360/board-engine": "*",
     "@net360/protocol": "*",
+    "@revenuecat/purchases-capacitor": "^15.5.2",
     "@sapphi-red/web-noise-suppressor": "^0.4.1",
     "firebase": "^11.0.2",
     "framer-motion": "^11.11.17",
@@ -27,6 +32,8 @@
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
