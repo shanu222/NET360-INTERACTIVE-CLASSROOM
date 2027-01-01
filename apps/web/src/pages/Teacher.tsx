@@ -52,7 +52,8 @@ export default function Teacher() {
   const [hist, setHist] = useState({ undo: false, redo: false });
   const [writing, setWriting] = useState(false);
   const [panel, setPanel] = useState<'join' | 'class' | 'pen' | 'chat' | 'present' | null>(() => {
-    // First class on this computer: show how to connect the writing tablet.
+    // First class on this computer: show how to connect the writing tablet (not on a phone, where it covers the room).
+    if (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) < 600) return null;
     try {
       if (localStorage.getItem('n360.penIntro')) return null;
       localStorage.setItem('n360.penIntro', '1');

@@ -345,7 +345,7 @@ function conferenceTable(t: TableLayout, walnut: MeshStandardMaterial, graphite:
     turned([[hole + 0.16, 0.7], [hole + 0.16, 0.05]], std({ color: WALNUT, roughness: 0.5, side: DoubleSide }));
     turned([[hole + 0.17, 0.05], [hole + 0.17, 0]], std({ color: GRAPHITE, roughness: 0.4, metalness: 0.5, side: DoubleSide }));
     // Low greenery fills the middle: never in the way of a face across the table.
-    const bed = hole - 0.32;
+    const bed = Math.min(1.9, hole - 0.32);
     turned([[bed, 0], [bed, 0.5], [bed - 0.05, 0.5], [bed - 0.05, 0.44]], std({ color: '#d8d4cb', roughness: 0.6, side: DoubleSide }));
     flat(new CircleGeometry(bed - 0.04, 64), std({ color: '#263a24', roughness: 1 }), 0.45);
     g.add(greenery(bed - 0.14));
@@ -375,14 +375,16 @@ function greenery(r: number): InstancedMesh {
   const e = new Euler();
   const pos = new Vector3();
   const size = new Vector3();
+  let seed = 11;
+  const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
   for (let i = 0; i < n; i++) {
     // Evenly scattered (golden angle), turned and tipped differently each time.
     const a = i * 2.39996;
     const d = r * Math.sqrt((i + 0.5) / n);
-    const lift = ((i * 7919) % 100) / 100;
+    const lift = rand();
     pos.set(Math.sin(a) * d, 0.48 + lift * 0.17 * (1 - 0.4 * (d / r) ** 4), Math.cos(a) * d);
-    q.setFromEuler(e.set(-0.9 + lift * 0.8, i * 1.7, 0, 'YXZ'));
-    m.compose(pos, q, size.setScalar(0.8 + ((i * 31) % 10) / 14));
+    q.setFromEuler(e.set(-0.9 + rand() * 0.8, rand() * Math.PI * 2, 0, 'YXZ'));
+    m.compose(pos, q, size.setScalar(0.8 + rand() * 0.7));
     inst.setMatrixAt(i, m);
     inst.setColorAt(i, greens[(i * 13) % greens.length]);
   }

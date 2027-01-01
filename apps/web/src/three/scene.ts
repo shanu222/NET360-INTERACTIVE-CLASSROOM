@@ -8,6 +8,7 @@ import {
   CanvasTexture,
   Color,
   LinearFilter,
+  LinearMipmapLinearFilter,
   MeshBasicMaterial,
   PCFSoftShadowMap,
   PerspectiveCamera,
@@ -221,8 +222,9 @@ export class ClassroomScene {
     const t = new CanvasTexture(c);
     t.colorSpace = SRGBColorSpace;
     t.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    t.minFilter = LinearFilter;
-    t.generateMipmaps = false;
+    // In a meeting the display is seen from further away: smooth thin lines there.
+    t.generateMipmaps = Boolean(this.room.table);
+    t.minFilter = t.generateMipmaps ? LinearMipmapLinearFilter : LinearFilter;
     return t;
   }
 
@@ -359,7 +361,9 @@ export class ClassroomScene {
     const dist = (w: number, h: number) => Math.max(this.B.w / w / 2 / (t * aspect), this.B.h / h / 2 / t);
     // Back far enough to see the near chairs too, but never so far that the display gets small.
     const near = upright ? dist(0.96, 0.9) : dist(wide, high);
-    const far = upright ? near : dist(wide * 0.66, high * 0.66);
+    // (A big meeting needs more distance, or the picture is taken from inside the ring.)
+    const give = outer > 4.5 ? 0.48 : 0.66;
+    const far = upright ? near : dist(wide * give, high * give);
     const z = Math.min(this.room.dims.D - 0.5, Math.max(near, Math.min(cz + outer + 2.9, far)));
     const top = this.room.dims.H - 0.7;
     this.base.pos.set(0, Math.min(top, 3.5 + Math.max(0, z - 9) * 0.1), z);

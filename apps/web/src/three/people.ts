@@ -363,7 +363,11 @@ class Crowd {
   private parts: { mesh: InstancedMesh; local: Matrix4; color: 'clothes' | 'skin' | 'hair' }[] = [];
   private key = '';
 
-  constructor(capacity: number) {
+  constructor(
+    capacity: number,
+    /** Business colours for a meeting. */
+    private meeting = false,
+  ) {
     const part = (geo: THREE_Geo, color: 'clothes' | 'skin' | 'hair', pos: [number, number, number], rot: [number, number, number] = [0, 0, 0], scale: [number, number, number] = [1, 1, 1]) => {
       const mesh = new InstancedMesh(geo, new MeshStandardMaterial({ color: '#ffffff', roughness: color === 'skin' ? 0.7 : 0.75 }), capacity);
       mesh.count = 0;
@@ -390,7 +394,7 @@ class Crowd {
       people.forEach((p, i) => {
         at.makeRotationY(p.seat.ry).setPosition(p.seat.pos);
         mesh.setMatrixAt(i, m.multiplyMatrices(at, local));
-        mesh.setColorAt(i, c.set(look(p.uid)[color]));
+        mesh.setColorAt(i, c.set(this.meeting && color === 'clothes' ? JACKETS[(hash(p.uid) >>> 11) % JACKETS.length] : look(p.uid)[color]));
       });
       mesh.count = people.length;
       mesh.instanceMatrix.needsUpdate = true;
@@ -419,7 +423,7 @@ export class PeopleLayer {
     private hostSeat: Place | null = null,
   ) {
     if (seats.length > DETAILED_SEATS) {
-      this.crowd = new Crowd(seats.length);
+      this.crowd = new Crowd(seats.length, hostSeat !== null);
       this.group.add(this.crowd.group);
     }
   }
