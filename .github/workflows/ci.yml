@@ -34,6 +34,8 @@ jobs:
         run: npm run test:restart
       - name: Scheduling test — schedule, wait, start, change time, cancel, expire (local D1 stand-in)
         run: npm run test:schedule
+      - name: Plans test — free class, paid plans, webhook, audio backup, account deletion
+        run: npm run test:billing
 
   server-image:
     runs-on: ubuntu-latest

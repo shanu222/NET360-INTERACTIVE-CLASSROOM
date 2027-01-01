@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sustainablesolution360.meeto360",
+      "sha256_cert_fingerprints": [
+        "2D:FE:9D:1B:83:8C:5A:08:25:2B:3F:A9:2E:E4:67:DC:AD:3E:E8:79:7A:19:38:0C:3E:B7:58:CE:CD:9E:A2:ED"
+      ]
+    }
+  }
+]

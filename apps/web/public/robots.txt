@@ -2,6 +2,10 @@
 User-agent: *
 Allow: /$
 Allow: /join
+Allow: /plans
+Allow: /privacy
+Allow: /terms
+Allow: /delete-account
 Disallow: /class/
 Disallow: /teach/
 Disallow: /live/

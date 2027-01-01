@@ -664,7 +664,7 @@ export default function Teacher() {
                 {can3d() && (
                   <div className="classview">
                     <Suspense fallback={null}>
-                      <Classroom3D view="classview" students={plan3d.students} table={plan3d.table} people={room.people} teacherName={null} showNames />
+                      <Classroom3D view="classview" students={plan3d.students} table={plan3d.table} people={room.people} teacherName={plan3d.table ? (info?.teacherName ?? null) : null} showNames />
                     </Suspense>
                     {room.people.length === 0 && <p className="classview__empty">Participants take a seat as they join</p>}
                   </div>
