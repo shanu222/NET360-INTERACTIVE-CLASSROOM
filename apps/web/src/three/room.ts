@@ -15,6 +15,7 @@ import {
   Object3D,
   PlaneGeometry,
   PointLight,
+  RingGeometry,
   SphereGeometry,
   Vector3,
   type Texture,
@@ -90,6 +91,94 @@ export interface Layout {
   board: BoardSize;
 }
 
+/** A place to sit: where the hips are, and which way the person faces (0 = toward the board). */
+export interface Place {
+  pos: Vector3;
+  ry: number;
+}
+
+/** A meeting room: everyone around one round table, with more rings of chairs behind in big meetings. */
+export interface TableLayout {
+  W: number;
+  D: number;
+  H: number;
+  board: BoardSize;
+  /** The table's centre (z) and the radius of its top. */
+  cz: number;
+  r: number;
+  /** Seats in the order people take them. */
+  places: Place[];
+  /** The host's seat at the table, nearest the board. */
+  host: Place;
+}
+
+/** People one table ring holds; bigger meetings add rings of chairs behind it. */
+const AT_TABLE = 24;
+/** The round table opens toward the board, so nobody sits with their back to it. */
+const OPENING = (84 * Math.PI) / 180;
+const SEAT_PITCH = 0.95;
+const RING_GAP = 1.15;
+
+export function tableLayoutFor(people: number): TableLayout {
+  const arc = Math.PI * 2 - OPENING;
+  const slots = Math.min(people, AT_TABLE) + 1; // one more for the host
+  const r0 = Math.max(1.5, (slots * SEAT_PITCH) / arc);
+  const rings: { r: number; n: number }[] = [{ r: r0, n: slots }];
+  for (let left = people - AT_TABLE, r = r0 + RING_GAP; left > 0; r += RING_GAP) {
+    const n = Math.min(left, Math.floor((arc * r) / SEAT_PITCH));
+    rings.push({ r, n });
+    left -= n;
+  }
+  const outer = rings[rings.length - 1].r;
+  const s = people <= 24 ? 1 : people <= 60 ? 1.06 : people <= 150 ? 1.35 : people <= 300 ? 1.65 : 1.9;
+  const bw = BOARD.w * s;
+  const bh = BOARD.h * s;
+  const board = { w: bw, h: bh, y: 1.15 + bh / 2, z: BOARD.z };
+  // The people beside the opening sit this far in front of the table's centre.
+  const reach = Math.max(outer * Math.cos(OPENING / 2), r0);
+  const cz = 2 + (s - 1) * 3 + reach;
+  const at = (r: number, a: number): Place => ({ pos: new Vector3(Math.sin(a) * r, 0.47, cz + Math.cos(a) * r), ry: a });
+
+  const places: Place[] = [];
+  let host!: Place;
+  rings.forEach(({ r, n }, i) => {
+    // Angles from one side of the opening to the other; 0 is straight across from the board.
+    const spread = i === 0 ? arc - arc / n : Math.min(arc - SEAT_PITCH / r, (n - 1) * (SEAT_PITCH / r));
+    const angles = Array.from({ length: n }, (_, k) => (n === 1 ? 0 : -spread / 2 + (k * spread) / (n - 1)));
+    if (i === 0) {
+      host = at(r, angles.shift()!);
+      for (const a of spreadOut(angles)) places.push(at(r, a));
+    } else {
+      // Further rings fill from the middle outwards.
+      for (const a of [...angles].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) places.push(at(r, a));
+    }
+  });
+
+  const W = Math.max(ROOM.W, 2 * (outer + 1.7), bw + 2 * 3.6);
+  const D = Math.max(ROOM.D, cz + outer + 2.4);
+  const H = Math.max(ROOM.H + Math.min(2, (D - ROOM.D) * 0.06), 1.15 + bh + 0.9);
+  return { W, D, H, board, cz, r: r0 - 0.34, places, host };
+}
+
+/** Order seats so each newcomer sits as far as possible from the others: a small group faces each other. */
+function spreadOut(angles: number[]): number[] {
+  const left = [...angles].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+  const out = [left.shift()!];
+  while (left.length) {
+    let best = 0;
+    let far = -1;
+    left.forEach((a, i) => {
+      const d = Math.min(...out.map((b) => Math.abs(a - b)));
+      if (d > far + 1e-6) {
+        far = d;
+        best = i;
+      }
+    });
+    out.push(left.splice(best, 1)[0]);
+  }
+  return out;
+}
+
 export interface BoardSize {
   w: number;
   h: number;
@@ -126,7 +215,11 @@ export interface Room {
   /** The live board surface; its material map is replaced with the board texture. */
   board: Mesh;
   /** Seat positions (where a seated student's hips are), front rows first. */
-  seats: Vector3[];
+  seats: Place[];
+  /** Meetings: the host sits at the table (classes: null, the teacher stands at the board). */
+  hostSeat: Place | null;
+  /** Where the middle of the group is (z), for the views that look at everyone. */
+  middle: number;
   /** Where the teacher stands, facing the class. */
   teacherSpot: Vector3;
   /** Moves the clock hands to now. */
@@ -164,8 +257,10 @@ function framed(art: Texture, w: number, h: number, frameColor: string, mat: boo
   return g;
 }
 
-export function buildRoom(opts: { shadows: boolean; students?: number }): Room {
-  const lay = layoutFor(opts.students ?? 40);
+export function buildRoom(opts: { shadows: boolean; students?: number; table?: boolean }): Room {
+  const table = opts.table ? tableLayoutFor(opts.students ?? 40) : null;
+  const rowsOfDesks = table ? null : layoutFor(opts.students ?? 40);
+  const lay = (table ?? rowsOfDesks)!;
   const { W, D, H } = lay;
   // Positions along the side walls were set for a 16 m room; spread them out in bigger ones.
   const along = (z: number) => (z / ROOM.D) * D;
@@ -372,7 +467,7 @@ export function buildRoom(opts: { shadows: boolean; students?: number }): Room {
     g.add(plant(x, z, s));
   }
 
-  /* ---------- teacher's desk ---------- */
+  /* ---------- teacher's desk (classes only) ---------- */
   const deskOak = std({ map: T.oak('#8a643f'), roughness: 0.5 });
   const steel = std({ color: '#2b2b2e', roughness: 0.4, metalness: 0.7 });
   const tDesk = new Group();
@@ -385,37 +480,42 @@ export function buildRoom(opts: { shadows: boolean; students?: number }): Room {
   tDesk.add(box(0.26, 0.05, 0.19, std({ color: '#264b6b' }), -0.5, 0.865, 0.02));
   tDesk.position.set(Math.max(4.3, B.w / 2 + 1.5), 0, 2.0 + (B.w - BOARD.w) * 0.15);
   tDesk.rotation.y = -0.18;
-  g.add(tDesk);
+  if (!table) g.add(tDesk);
 
-  /* ---------- student desks and chairs (instanced: one draw call each) ---------- */
-  // First come, first seated: front row first, filling from the centre outwards.
-  const cols = lay.xs;
-  const rows = lay.zs;
-  const seats: Vector3[] = [];
-  for (const z of rows) for (const x of cols) seats.push(new Vector3(x, 0.47, z + 0.62));
-  const n = seats.length;
-  const parts: [BoxGeometry, MeshStandardMaterial, (i: number, m: Matrix4) => void][] = [];
-  const at = (x: number, y: number, z: number) => new Matrix4().makeTranslation(x, y, z);
-  const topGeo = new BoxGeometry(1.2, 0.04, 0.62);
-  parts.push([topGeo, deskOak, (i, m) => m.copy(at(seats[i].x, 0.74, seats[i].z - 0.62))]);
-  const legGeo = new BoxGeometry(0.04, 0.72, 0.56);
-  parts.push([legGeo, steel, (i, m) => m.copy(at(seats[i].x - 0.56, 0.36, seats[i].z - 0.62))]);
-  parts.push([legGeo, steel, (i, m) => m.copy(at(seats[i].x + 0.56, 0.36, seats[i].z - 0.62))]);
+  /* ---------- seats: desk rows for a class, a round table for a meeting ---------- */
   const fabric = std({ color: '#3c4a5c', roughness: 0.85 });
-  parts.push([new BoxGeometry(0.46, 0.05, 0.44), fabric, (i, m) => m.copy(at(seats[i].x, 0.46, seats[i].z))]);
-  parts.push([new BoxGeometry(0.46, 0.42, 0.04), fabric, (i, m) => m.copy(at(seats[i].x, 0.72, seats[i].z + 0.22))]);
+  const places: Place[] = [];
+  if (table) {
+    places.push(...table.places);
+    g.add(roundTable(table, deskOak, steel));
+  } else if (rowsOfDesks) {
+    // First come, first seated: front row first, filling from the centre outwards.
+    for (const z of rowsOfDesks.zs) for (const x of rowsOfDesks.xs) places.push({ pos: new Vector3(x, 0.47, z + 0.62), ry: 0 });
+  }
+  /* Furniture is instanced: one draw call per part, placed relative to each seat. */
+  const chairs = table ? [...places, table.host] : places;
+  const n = chairs.length;
+  const parts: [BoxGeometry, MeshStandardMaterial, number, number, number][] = [
+    [new BoxGeometry(0.46, 0.05, 0.44), fabric, 0, 0.46, 0],
+    [new BoxGeometry(0.46, 0.42, 0.04), fabric, 0, 0.72, 0.22],
+  ];
   const chairLeg = new BoxGeometry(0.03, 0.44, 0.03);
-  for (const [dx, dz] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.19], [0.2, 0.19]]) {
-    parts.push([chairLeg, steel, (i, m) => m.copy(at(seats[i].x + dx, 0.22, seats[i].z + dz))]);
+  for (const [dx, dz] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.19], [0.2, 0.19]]) parts.push([chairLeg, steel, dx, 0.22, dz]);
+  if (!table) {
+    const legGeo = new BoxGeometry(0.04, 0.72, 0.56);
+    parts.push([new BoxGeometry(1.2, 0.04, 0.62), deskOak, 0, 0.74, -0.62], [legGeo, steel, -0.56, 0.36, -0.62], [legGeo, steel, 0.56, 0.36, -0.62]);
   }
   const m4 = new Matrix4();
-  for (const [geo, mat, place] of parts) {
+  const shift = new Matrix4();
+  for (const [geo, mat, x, y, z] of parts) {
     const inst = new InstancedMesh(geo, mat, n);
+    shift.makeTranslation(x, y, z);
     for (let i = 0; i < n; i++) {
-      place(i, m4);
+      const { pos, ry } = chairs[i];
+      m4.makeRotationY(ry).setPosition(pos.x, 0, pos.z).multiply(shift);
       inst.setMatrixAt(i, m4);
     }
-    inst.castShadow = n <= 64;
+    inst.castShadow = n <= 65;
     inst.receiveShadow = true;
     g.add(inst);
   }
@@ -467,10 +567,57 @@ export function buildRoom(opts: { shadows: boolean; students?: number }): Room {
   }
   if (big > 1) hemi.intensity = 1.45 + Math.min(0.5, (big - 1) * 0.35);
 
-  return { group: g, board, seats, teacherSpot: new Vector3(-Math.max(3.55, B.w / 2 + 0.75), 0, 1.35 + (B.w - BOARD.w) * 0.1), tickClock, sun, dims: { W, D, H, board: B } };
+  const middle = table ? table.cz : 9.5 + Math.max(0, D - ROOM.D) * 0.55;
+  return { group: g, board, seats: places, hostSeat: table?.host ?? null, middle, teacherSpot: new Vector3(-Math.max(3.55, B.w / 2 + 0.75), 0, 1.35 + (B.w - BOARD.w) * 0.1), tickClock, sun, dims: { W, D, H, board: B } };
 }
 
 /* ---------- furniture helpers ---------- */
+
+/** One round table: solid for a small group, an open ring with plants in the middle for a bigger one. */
+function roundTable(t: TableLayout, wood: MeshStandardMaterial, steel: MeshStandardMaterial): Group {
+  const g = new Group();
+  const { r } = t;
+  const ring = r > 1.9;
+  const hole = ring ? r - 0.95 : 0;
+  const seg = 96;
+  const flat = (geo: RingGeometry | CircleGeometry, mat: MeshStandardMaterial, y: number) => {
+    const m = new Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = y;
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  const side = (radius: number, h: number, y: number, mat: MeshStandardMaterial) => {
+    const m = new Mesh(new CylinderGeometry(radius, radius, h, seg, 1, true), mat);
+    m.position.y = y;
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+  };
+  // A rug sets the table off from the floor.
+  flat(new CircleGeometry(r + 1, seg), std({ color: '#35483f', roughness: 1 }), 0.006);
+  flat(new RingGeometry(r + 0.86, r + 0.92, seg), std({ color: '#b08d57', roughness: 1 }), 0.009);
+
+  const edge = std({ color: '#5e432c', roughness: 0.5, side: DoubleSide });
+  const top = flat(ring ? new RingGeometry(hole, r, seg) : new CircleGeometry(r, seg), wood, 0.76);
+  top.castShadow = true;
+  side(r, 0.05, 0.735, edge);
+  if (ring) {
+    side(hole, 0.05, 0.735, edge);
+    side(hole + 0.2, 0.7, 0.36, std({ color: '#4a3423', roughness: 0.6, side: DoubleSide }));
+    const k = hole > 2 ? 3 : 1;
+    for (let i = 0; i < k; i++) {
+      const a = (i / k) * Math.PI * 2;
+      const d = k === 1 ? 0 : hole * 0.4;
+      g.add(plant(Math.sin(a) * d, Math.cos(a) * d, 0.62));
+    }
+  } else {
+    side(0.3, 0.72, 0.37, steel);
+    flat(new CircleGeometry(0.62, 48), steel, 0.02);
+  }
+  g.position.set(0, 0, t.cz);
+  return g;
+}
 
 function bookshelf(x: number, z: number): Group {
   const g = new Group();

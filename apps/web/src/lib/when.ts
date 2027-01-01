@@ -1,3 +1,4 @@
+import { isApp, shareFile, shareText } from './native.ts';
 import type { SessionInfo } from '@net360/protocol';
 import { joinUrl } from './api.ts';
 
@@ -57,6 +58,12 @@ export function countdown(ms: number): string {
 }
 
 export const durationLabel = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} ${min === 60 ? 'hour' : 'hours'}`);
+
+/** Hand someone the calendar file: a download on the web, Android's share sheet in the app. */
+export async function openIcs(s: SessionInfo, name: string) {
+  const url = icsUrl(s);
+  if (url) await shareFile(new Blob([decodeURIComponent(url.slice(url.indexOf(',') + 1))], { type: 'text/calendar' }), name);
+}
 
 /** Local date and time for <input type="date"> and <input type="time">. */
 export function toInputs(ms: number): { date: string; time: string } {
@@ -127,6 +134,10 @@ export function icsUrl(s: SessionInfo): string | null {
 export async function shareInvite(s: SessionInfo): Promise<boolean> {
   const text = inviteText(s);
   try {
+    if (isApp) {
+      await shareText(s.subject, text);
+      return false;
+    }
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
       await navigator.share({ title: s.subject, text });
       return false;

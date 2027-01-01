@@ -35,9 +35,12 @@ export default function Classroom3D({
   children,
   className = '',
   students = 40,
+  table = false,
 }: {
   /** How many students the room is set out for (40 … 500). */
   students?: number;
+  /** A meeting: seats around a round table (classes keep their rows of desks). */
+  table?: boolean;
   view: View;
   board?: BoardSession | null;
   people?: PersonInRoom[];
@@ -74,7 +77,7 @@ export default function Classroom3D({
       .then(() => prepareRoomArt())
       .then(() => {
       if (cancelled || !hostRef.current) return;
-      sc = new ClassroomScene(hostRef.current, view, students);
+      sc = new ClassroomScene(hostRef.current, view, students, table);
       sc.onBoardRect = setRect;
       sc.onZoom = (t) => cbs.current.onZoom?.(t);
       setScene(sc);
@@ -84,7 +87,7 @@ export default function Classroom3D({
       sc?.dispose();
       setScene(null);
     };
-  }, [view, students]);
+  }, [view, students, table]);
 
   // The live board, drawn off-screen at texture size and copied into the room.
   useEffect(() => {

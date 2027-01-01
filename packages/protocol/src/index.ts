@@ -352,6 +352,48 @@ export interface SessionInfo {
   startsAt?: number;
   /** The link stops working after this (ms epoch), unless the meeting is still running. */
   expiresAt?: number;
+  /** Most people who can be in it at once (the host's plan). Not set = no plan limit. */
+  maxPeople?: number;
+  /** How long it may run, in minutes (the free class). Not set = no limit. */
+  maxMinutes?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Plans                                                               */
+/* ------------------------------------------------------------------ */
+
+export type PlanId = 'starter' | 'pro' | 'campus';
+export interface Plan {
+  /** Also the RevenueCat entitlement's identifier. */
+  id: PlanId;
+  name: string;
+  /** Most people in one meeting or class. */
+  people: number;
+  /** US dollars a month (the app shows Google Play's own local price). */
+  usd: number;
+}
+/** What hosts can buy, smallest first. Joining is always free. */
+export const PLANS: readonly Plan[] = [
+  { id: 'starter', name: 'Starter', people: 60, usd: 9.99 },
+  { id: 'pro', name: 'Pro', people: 150, usd: 19.99 },
+  { id: 'campus', name: 'Campus', people: 500, usd: 49.99 },
+];
+export const planById = (id: string | null | undefined) => PLANS.find((p) => p.id === id);
+/** Every host's first class is free, within these limits. */
+export const FREE_CLASS = { people: 40, minutes: 60 } as const;
+
+/** A host's plan, as the server knows it. */
+export interface BillingState {
+  /** Limits apply (false until plans can be bought). */
+  enforced: boolean;
+  plan: PlanId | null;
+  /** When the paid period ends (ms epoch). */
+  renewsAt: number | null;
+  /** It renews by itself then (false = cancelled, or granted). */
+  renews: boolean;
+  freeUsed: boolean;
+  /** Where to get the Android app ('' until it is on Google Play). */
+  appUrl: string;
 }
 
 export type SessionState = 'scheduled' | 'live';
@@ -483,6 +525,10 @@ export interface ServerToClient {
   present: (p: PresentState) => void;
   /** Student: the teacher said not now. */
   presentDeclined: () => void;
+  /** Something everyone here should know ("10 minutes left"). */
+  notice: (text: string) => void;
+  /** The class audio moved to another server: join it again. */
+  mediaMove: () => void;
 }
 
 /** Client → server */
@@ -502,7 +548,9 @@ export interface ClientToServer {
   /** I am typing to `to` (students: omit). */
   typing: (to?: string) => void;
   /** Join the class audio: returns where to connect, with this screen's permissions. */
-  mediaJoin: (ack: (r: { url: string; token: string } | { error: string }) => void) => void;
+  mediaJoin: (ack: (r: { url: string; token: string; server: number } | { error: string }) => void) => void;
+  /** This screen couldn't connect to the audio server it was given, or lost it. */
+  mediaFail: (server: number) => void;
   /** Teacher: let every student switch their microphone on (true) or not (false). */
   audioOpen: (open: boolean) => void;
   /** Teacher: let one student speak, or mute them. */

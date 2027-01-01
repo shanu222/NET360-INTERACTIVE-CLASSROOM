@@ -18,6 +18,7 @@ import {
   type Vector3,
 } from 'three';
 import { deskCard, nameTag } from './textures.ts';
+import type { Place } from './room.ts';
 import { MeshBasicMaterial, PlaneGeometry } from 'three';
 
 export interface PersonInRoom {
@@ -253,8 +254,8 @@ class Crowd {
     part(G.arm, 'clothes', [0.2, 0.36, -0.14], [1.15, 0, 0]);
   }
 
-  set(people: { uid: string; seat: Vector3 }[]) {
-    const key = people.map((p) => `${p.uid}@${p.seat.x},${p.seat.z}`).join('|');
+  set(people: { uid: string; seat: Place }[]) {
+    const key = people.map((p) => `${p.uid}@${p.seat.pos.x},${p.seat.pos.z}`).join('|');
     if (key === this.key) return;
     this.key = key;
     const at = new Matrix4();
@@ -262,7 +263,7 @@ class Crowd {
     const c = new Color();
     for (const { mesh, local, color } of this.parts) {
       people.forEach((p, i) => {
-        at.makeTranslation(p.seat.x, p.seat.y, p.seat.z);
+        at.makeRotationY(p.seat.ry).setPosition(p.seat.pos);
         mesh.setMatrixAt(i, m.multiplyMatrices(at, local));
         mesh.setColorAt(i, c.set(look(p.uid)[color]));
       });
@@ -288,8 +289,9 @@ export class PeopleLayer {
   private crowd: Crowd | null = null;
 
   constructor(
-    private seats: Vector3[],
+    private seats: Place[],
     private teacherSpot: Vector3,
+    private hostSeat: Place | null = null,
   ) {
     if (seats.length > DETAILED_SEATS) {
       this.crowd = new Crowd(seats.length);
@@ -304,11 +306,14 @@ export class PeopleLayer {
     if (this.teacher) this.group.remove(this.teacher);
     this.teacher = null;
     if (!name) return;
-    const t = standing(`teacher:${name}`);
-    t.position.copy(this.teacherSpot);
-    t.rotation.y = 0.55;
+    // In a meeting the host sits at the table with everyone; a teacher stands at the board.
+    const h = this.hostSeat;
+    const t = h ? seated(`teacher:${name}`, false) : standing(`teacher:${name}`);
+    t.position.copy(h ? h.pos : this.teacherSpot);
+    t.rotation.y = h ? h.ry : 0.55;
+    if (h) t.add(nameCard(name));
     const tag = label(name, false, 0.17);
-    tag.position.set(0, 2.05, 0);
+    tag.position.set(0, h ? 1.12 : 2.05, 0);
     tag.visible = this.showNames;
     tag.name = 'tag';
     t.add(tag);
@@ -318,7 +323,7 @@ export class PeopleLayer {
 
   update(people: PersonInRoom[], hideUid?: string) {
     const keep = new Set<string>();
-    const crowd: { uid: string; seat: Vector3 }[] = [];
+    const crowd: { uid: string; seat: Place }[] = [];
     for (const p of people) {
       if (p.uid === hideUid) continue;
       const seat = this.seats[p.seat % this.seats.length];
@@ -334,7 +339,8 @@ export class PeopleLayer {
       if (cur) this.group.remove(cur.g);
       const g = seated(p.uid, p.hand);
       g.add(nameCard(p.name));
-      g.position.copy(seat);
+      g.position.copy(seat.pos);
+      g.rotation.y = seat.ry;
       const tag = label(p.name.split(' ')[0], p.hand);
       tag.position.set(0, p.hand ? 1.32 : 1.08, 0);
       tag.name = 'tag';

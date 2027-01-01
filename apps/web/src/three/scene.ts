@@ -16,7 +16,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { BOARD, buildRoom, type Room } from './room.ts';
+import { BOARD, buildRoom, type Place, type Room } from './room.ts';
 import { PeopleLayer, type PersonInRoom } from './people.ts';
 import { fontsReady, slateBackground, welcomeBoard } from './textures.ts';
 
@@ -73,7 +73,7 @@ export class ClassroomScene {
   private clockTimer: number;
   private reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   /** Student view: where their desk is, and how far they have zoomed toward the board (0 desk … 1 board). */
-  private seat: Vector3 | null = null;
+  private seat: Place | null = null;
   private zoomTarget = 0;
   private zoomCur = 0;
   private poses = {
@@ -111,6 +111,8 @@ export class ClassroomScene {
     private view: View,
     /** Students the room is set out for (40 … 500). */
     students = 40,
+    /** A meeting: people sit around a round table instead of in rows of desks. */
+    table = false,
   ) {
     const small = isSmallDevice();
     // Background-only views (sign-in, the teacher's small class view) render lighter.
@@ -130,9 +132,9 @@ export class ClassroomScene {
 
     this.scene.background = new Color('#2a2119');
     // Big halls skip shadows on phones and in the small views; everywhere else they stay.
-    this.room = buildRoom({ shadows: !small && !light, students });
+    this.room = buildRoom({ shadows: !small && !light, students, table });
     this.scene.add(this.room.group);
-    this.people = new PeopleLayer(this.room.seats, this.room.teacherSpot);
+    this.people = new PeopleLayer(this.room.seats, this.room.teacherSpot, this.room.hostSeat);
     this.scene.add(this.people.group);
 
     // The board: a static slate (or the welcome message) with two ink layers on top.
@@ -258,8 +260,12 @@ export class ClassroomScene {
     switch (this.view) {
       case 'student': {
         // Desk: the student's own seat, at seated eye height, looking at the board.
-        const seat = this.seat ?? new Vector3(0, 0.47, 7.3);
-        this.poses.desk.pos.set(seat.x * 0.94, 1.42, seat.z - 0.05);
+        const seat = this.seat?.pos ?? new Vector3(0, 0.47, 7.3);
+        if (this.room.hostSeat) {
+          // At the round table: a little behind the chair, so the table and the others are in view.
+          const ry = this.seat?.ry ?? 0;
+          this.poses.desk.pos.set(seat.x + Math.sin(ry) * 0.3, 1.58, seat.z + Math.cos(ry) * 0.3);
+        } else this.poses.desk.pos.set(seat.x * 0.94, 1.42, seat.z - 0.05);
         this.poses.desk.target.set(0, this.B.y - 0.32, 0);
         // Wide enough that the whole board fits from this seat, with the own desk at the bottom.
         const dist = this.poses.desk.pos.distanceTo(new Vector3(0, this.B.y, this.B.z));
@@ -296,7 +302,7 @@ export class ClassroomScene {
         const grow = Math.max(0, D - 16);
         cam.fov = aspect < 1.2 ? 64 : 52;
         this.base.pos.set(0, 3.1 + grow * 0.22, 0.9);
-        this.base.target.set(0, 0.6, 9.5 + grow * 0.55);
+        this.base.target.set(0, 0.6, this.room.middle);
         break;
       }
       case 'lobby': {
@@ -325,7 +331,7 @@ export class ClassroomScene {
 
   /** Seat number from the server (join order); null before the student is seated. */
   setSeat(index: number | null) {
-    this.seat = index === null ? null : this.room.seats[index % this.room.seats.length].clone();
+    this.seat = index === null ? null : this.room.seats[index % this.room.seats.length];
     this.frameView();
     this.invalidate();
   }

@@ -24,9 +24,10 @@ import { authMode, config, dbEnabled, epoch, mediaEnabled, originAllowed, r2Enab
 import { putObject } from './storage.ts';
 import { mayTeach, userFromRequest, verifyUser } from './auth.ts';
 import { store, type Session } from './store.ts';
-import { mediaParticipants, mediaToken, setAllow } from './media.ts';
+import { checkServer, checkServers, closeRoom, mediaHealth, mediaParticipants, mediaToken, otherServer, pickServer, serverName, setAllow } from './media.ts';
+import { accountsIn, allowSession, billingReady, billingState, forgetHost, giveBackFree, hostPlan, webhookAllowed } from './billing.ts';
 import { dropSlides, loadSlide, saveSlide } from './slides.ts';
-import { BOARD_MODES, CLASS_SIZES, DURATIONS, MAX_CLASS, MAX_SCHEDULE_AHEAD_MS, MAX_SLIDES, SLIDE_RE, validRect } from '@net360/protocol';
+import { BOARD_MODES, CLASS_SIZES, DURATIONS, MAX_CLASS, MAX_SCHEDULE_AHEAD_MS, MAX_SLIDES, SLIDE_RE, planById, validRect } from '@net360/protocol';
 import { migrate } from './db.ts';
 import { erase, flushAll, persist, purgeOld, restoreLiveSessions, startSnapshots } from './persist.ts';
 import { padKeyFor } from './passes.ts';
@@ -56,7 +57,7 @@ app.use(express.json({ limit: '64kb' }));
 /* ------------------------------------------------------------------ */
 
 app.get('/api/config', (_req, res) => {
-  res.json({ authMode, media: mediaEnabled });
+  res.json({ authMode, media: mediaEnabled, billing: { ready: billingReady, androidKey: config.billing.androidKey || null } });
 });
 
 /** Slide images (public, unguessable names; cached forever). */
@@ -81,9 +82,9 @@ app.get('/api/slides/:sid/:file', async (req, res) => {
 
 /** What this server can do — lets you confirm a deploy picked up the latest code. */
 const VERSION = (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.SOURCE_VERSION ?? 'local').slice(0, 7);
-const FEATURES = ['name-code-join', 'live-chat', 'read-receipts', 'class-audio', 'screen-share', 'slides'];
+const FEATURES = ['name-code-join', 'live-chat', 'read-receipts', 'class-audio', 'screen-share', 'slides', 'round-table', 'plans', 'audio-backup'];
 app.get('/api/health', (_req, res) =>
-  res.json({ ok: true, version: VERSION, features: FEATURES, epoch, db: dbEnabled, r2: r2Enabled, audio: mediaEnabled, auth: authMode }),
+  res.json({ ok: true, version: VERSION, features: FEATURES, epoch, db: dbEnabled, r2: r2Enabled, audio: mediaEnabled, audioServers: mediaHealth(), billing: { ready: billingReady, enforced: config.billing.enforce }, auth: authMode }),
 );
 
 /** Who is signed in, and whether they may start classes. */
@@ -109,9 +110,73 @@ app.post('/api/sessions', async (req, res) => {
     if ('error' in p) return res.status(400).json({ error: p.error });
     plan = p;
   }
-  const s = store.create(user, subject, topic, size, kind, plan);
+  const id = nanoid(12);
+  const ok = await allowSession(user, id, size, plan && Math.round((plan.expiresAt - plan.startsAt) / 60_000));
+  if ('error' in ok) return res.status(402).json({ error: ok.error });
+  const s = store.create(user, subject, topic, size, kind, plan, id);
+  Object.assign(s.info, ok.limits);
   persist.sessionCreated(s);
   res.json({ session: s.info, boardKey: s.boardKey, padKey: padKeyFor(s.boardKey) });
+});
+
+/** The host's plan. */
+app.get('/api/billing', async (req, res) => {
+  const user = await userFromRequest(req);
+  if (!user) return res.status(401).json({ error: 'Sign in first.' });
+  res.json(await billingState(user));
+});
+
+/** The app has just bought or restored a plan: check it now (a few times a minute at most). */
+const refreshed = new Map<string, number>();
+app.post('/api/billing/refresh', async (req, res) => {
+  const user = await userFromRequest(req);
+  if (!user) return res.status(401).json({ error: 'Sign in first.' });
+  const now = Date.now();
+  const force = now - (refreshed.get(user.uid) ?? 0) > 3000;
+  if (force) refreshed.set(user.uid, now);
+  if (refreshed.size > 5000) for (const [k, t] of refreshed) if (now - t > 60_000) refreshed.delete(k);
+  const state = await billingState(user, force);
+  liftLimits(user.uid, state.plan);
+  res.json(state);
+});
+
+/** RevenueCat tells us a purchase, renewal, cancellation or refund happened. */
+app.post('/api/billing/revenuecat', async (req, res) => {
+  if (!webhookAllowed(req.headers.authorization)) return res.status(401).end();
+  // Its content is only a hint: what the account has is always asked from RevenueCat itself.
+  for (const uid of accountsIn(req.body?.event)) liftLimits(uid, (await hostPlan(uid, true)).plan);
+  res.json({ ok: true });
+});
+
+/** A host who buys a plan during a class gets its limits in that class too. */
+function liftLimits(uid: string, planId: string | null) {
+  const plan = planById(planId);
+  if (!plan) return;
+  for (const s of store.forHost(uid)) {
+    const timed = s.info.maxMinutes !== undefined;
+    if (!timed && (s.info.maxPeople === undefined || s.info.maxPeople >= plan.people)) continue;
+    s.info.maxPeople = Math.max(plan.people, s.info.maxPeople ?? 0);
+    delete s.info.maxMinutes;
+    persist.limits(s);
+    if (timed && s.warned.size) io.to(room(s)).emit('notice', 'The time limit has been lifted.');
+  }
+}
+
+/** Delete my account: ends my meetings and erases what the server keeps about me. */
+app.delete('/api/me', async (req, res) => {
+  const user = await userFromRequest(req);
+  if (!user) return res.status(401).json({ error: 'Sign in first.' });
+  for (const s of store.forHost(user.uid)) {
+    if (s.info.state === 'scheduled') store.remove(s.info.id, 'cancelled');
+    else endMeeting(s);
+  }
+  try {
+    await forgetHost(user.uid);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[account] delete failed:', (e as Error).message);
+    res.status(502).json({ error: 'Your data couldn’t be deleted just now. Please try again.' });
+  }
 });
 
 /** A start time and duration from the request → when it starts and when its link expires. */
@@ -151,6 +216,8 @@ app.patch('/api/sessions/:id', async (req, res) => {
     if (s.info.state !== 'scheduled') return res.status(409).json({ error: 'It has already started, so its time can’t change.' });
     const p = planFrom(req.body);
     if ('error' in p) return res.status(400).json({ error: p.error });
+    const max = s.info.maxMinutes;
+    if (max && p.expiresAt - p.startsAt > max * 60_000) return res.status(402).json({ error: `Your free class can last up to ${max} minutes. Choose a shorter time, or a plan.` });
     Object.assign(s.info, p);
   }
   persist.schedule(s);
@@ -205,6 +272,7 @@ app.post('/api/sessions/:id/media-token', async (req, res) => {
   if (!s) return res.status(404).json({ error: 'Class not found.' });
   if (!user) return res.status(401).json({ error: 'Sign in first.' });
   const t = await mediaToken({
+    server: mediaServer(s),
     sessionId: s.info.id,
     identity: user.uid,
     name: user.name,
@@ -280,8 +348,9 @@ function validEvent(ev: any): ev is BoardEventBody {
 /** After the host ends a meeting, its content is erased this long later (screens finish saving notes). */
 const ERASE_AFTER_END_MS = Number(process.env.ERASE_AFTER_END_SECONDS ?? 120) * 1000;
 // A meeting that is over (ended, or idle too long) leaves nothing behind.
-store.onRemove = (id) => {
+store.onRemove = (id, neverStarted) => {
   dropSlides(id);
+  if (neverStarted) void giveBackFree(id);
   void erase(id);
 };
 
@@ -328,7 +397,7 @@ function classFull(s: Session, uid: string) {
   if (s.roster.has(uid)) return false;
   let online = 0;
   for (const r of s.roster.values()) if (r.online) online++;
-  return online >= MAX_CLASS;
+  return online >= Math.min(MAX_CLASS, s.info.maxPeople ?? MAX_CLASS);
 }
 
 /** The front-most seat no one in class is sitting in (a returning student keeps theirs if free). */
@@ -358,9 +427,70 @@ async function pushAudio(s: Session, changed?: string[]) {
 /** Apply each student's permissions in the media room. */
 async function applyMedia(s: Session, changed?: string[]) {
   if (!mediaEnabled) return;
-  const ids = changed ?? (await mediaParticipants(s.info.id)).filter((id) => s.roster.has(id));
-  await Promise.all(ids.map((id) => setAllow(s.info.id, id, studentAllow(s, id))));
+  const on = mediaServer(s);
+  const ids = changed ?? (await mediaParticipants(on, s.info.id)).filter((id) => s.roster.has(id));
+  await Promise.all(ids.map((id) => setAllow(on, s.info.id, id, studentAllow(s, id))));
 }
+
+/** The audio server this class is on, chosen when the first person joins the audio. */
+const mediaServer = (s: Session) => (s.media.server ??= pickServer());
+
+/** Move a class's audio to the other server; every screen joins it again by itself. */
+function moveMedia(s: Session): boolean {
+  const from = s.media.server;
+  if (from === null || Date.now() - s.media.movedAt < 30_000) return false;
+  const to = otherServer(from);
+  if (to === null) return false;
+  s.media = { server: to, movedAt: Date.now(), failed: new Map() };
+  console.warn(`[media] class ${s.info.code}: audio moved from ${serverName(from)} to ${serverName(to)}`);
+  io.to(room(s)).emit('mediaMove');
+  void closeRoom(from, s.info.id);
+  return true;
+}
+
+/** A screen couldn't reach the audio. Is it that person's connection, or the server? */
+async function mediaFailed(s: Session, who: string, server: number) {
+  if (s.ended || server !== s.media.server) return; // already moved
+  const now = Date.now();
+  s.media.failed.set(who, now);
+  for (const [k, t] of s.media.failed) if (now - t > 45_000) s.media.failed.delete(k);
+  if (!(await checkServer(server)) && !(await checkServer(server))) {
+    moveMedia(s);
+    return;
+  }
+  // The server answers, but a good part of the class can't connect to it.
+  const here = new Set([...s.roster.values()].filter((r) => r.online).map((r) => r.uid));
+  if (hostIn(s)) here.add(s.teacherUid);
+  if (server === s.media.server && s.media.failed.size >= Math.max(2, Math.ceil(here.size * 0.3))) moveMedia(s);
+}
+
+/** Audio servers are checked all the time, so a class moves before people notice. */
+if (mediaEnabled) {
+  const check = async () => {
+    const down = await checkServers();
+    if (down.length) for (const s of store.all()) if (!s.ended && s.media.server !== null && down.includes(s.media.server)) moveMedia(s);
+  };
+  void check();
+  setInterval(() => void check(), Number(process.env.MEDIA_CHECK_SECONDS ?? 20) * 1000).unref();
+}
+
+/** The free class has a time limit: warn everyone, then end it. */
+setInterval(() => {
+  for (const s of store.all()) {
+    const max = s.info.maxMinutes;
+    if (!max || s.ended || s.info.state !== 'live') continue;
+    const left = s.info.startedAt + max * 60_000 - Date.now();
+    if (left <= 0) {
+      endMeeting(s);
+      continue;
+    }
+    const mark = [2, 10].find((m) => left <= m * 60_000);
+    if (!mark || s.warned.has(mark)) continue;
+    s.warned.add(mark);
+    const n = Math.max(1, Math.round(left / 60_000));
+    io.to(room(s)).emit('notice', `${n} ${n === 1 ? 'minute' : 'minutes'} left in this free ${s.info.kind === 'class' ? 'class' : 'meeting'}.`);
+  }
+}, 5000).unref();
 
 /** Who may present, as each screen sees it (only the teacher sees requests). */
 function presentState(s: Session, teacher: boolean): PresentState {
@@ -494,6 +624,7 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
     // The classroom screen only watches (shared screens); it never sends anything.
     const allow = role === 'teacher' ? { mic: true, screen: true } : role === 'board' ? { mic: false, screen: false } : studentAllow(s, uid);
     const t = await mediaToken({
+      server: mediaServer(s),
       sessionId: s.info.id,
       identity: role === 'board' ? `board-${clientId}` : uid,
       name: role === 'board' ? 'Classroom screen' : name,
@@ -501,6 +632,13 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
       teacher: role === 'teacher',
     }).catch(() => null);
     ack(t ?? { error: 'Class audio is not set up yet.' });
+  });
+  let lastFail = 0;
+  socket.on('mediaFail', (server) => {
+    const now = Date.now();
+    if (now - lastFail < 1500 || !Number.isInteger(server)) return;
+    lastFail = now;
+    void mediaFailed(s, role === 'board' ? `board-${clientId}` : uid, server);
   });
   // Presenting: students ask; the teacher decides; one student at a time.
   socket.on('presentAsk', (on) => {

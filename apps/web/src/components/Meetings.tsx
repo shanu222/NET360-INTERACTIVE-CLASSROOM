@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { DURATIONS, type SessionInfo } from '@net360/protocol';
 import { api, type MySession } from '../lib/api.ts';
 import {
-  durationLabel, fmtDay, fmtSpan, fmtTime, fmtWhen, fromInputs, googleCalendarUrl, icsUrl, shareInvite, toInputs, zoneName,
+  durationLabel, fmtDay, fmtSpan, fmtTime, fmtWhen, fromInputs, googleCalendarUrl, icsUrl, openIcs, shareInvite, toInputs, zoneName,
 } from '../lib/when.ts';
+import { isApp } from '../lib/native.ts';
 import { Icon } from './Icons.tsx';
 
 type Headers = () => Promise<Record<string, string>>;
@@ -93,7 +94,7 @@ export function InviteButtons({ session, primary = false }: { session: SessionIn
           <a className="btn btn--ghost" href={g} target="_blank" rel="noreferrer">
             <Icon.calendar /> Google Calendar
           </a>
-          <a className="btn btn--ghost" href={ics} download={`${session.subject.replace(/[^\w -]+/g, '').trim() || 'meeting'}.ics`}>
+          <a className="btn btn--ghost" href={ics} download={`${session.subject.replace(/[^\w -]+/g, '').trim() || 'meeting'}.ics`} onClick={(e) => { if (isApp) { e.preventDefault(); void openIcs(session, `${session.subject.replace(/[^\w -]+/g, '').trim() || 'meeting'}.ics`); } }}>
             <Icon.calendar /> Outlook / Apple
           </a>
         </div>

@@ -5,7 +5,7 @@ import type { BoardRenderer } from '@net360/board-engine';
 import { useClassroom } from '../lib/classroom.ts';
 import { useIdle, usePageInfo } from '../lib/hooks.ts';
 import { useSaveNotes } from '../lib/notes.ts';
-import { Classroom3D, can3d, prefers3d, roomStudents } from '../lib/webgl.ts';
+import { Classroom3D, can3d, prefers3d, useRoomPlan } from '../lib/webgl.ts';
 import { Environment } from '../components/Environment.tsx';
 import { Stage, useBoardView } from '../components/Stage.tsx';
 import { Icon } from '../components/Icons.tsx';
@@ -32,11 +32,18 @@ export default function Student() {
   const code = codeFor(sessionId);
   const [guest] = useState(() => ({ key: guestKey(), name: lastName() }));
   const room = useClassroom(sessionId, { enabled: Boolean(code && guest.name), as: 'student', code: code ?? undefined, guest });
+  const plan3d = useRoomPlan(room.welcome?.session, room.people);
   const [renderer, setRenderer] = useState<BoardRenderer | null>(null);
   const pg = usePageInfo(room.board, renderer);
   const idle = useIdle(3200);
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState('');
+  useEffect(() => {
+    if (!room.notice) return;
+    setToast(room.notice.text);
+    const t = window.setTimeout(() => setToast(''), 8000);
+    return () => clearTimeout(t);
+  }, [room.notice]);
   const [hideHint, setHideHint] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [mates, setMates] = useState(false);
@@ -489,7 +496,7 @@ export default function Student() {
           >
             <Classroom3D
               view="student"
-              students={roomStudents(info?.size, room.people)}
+              students={plan3d.students} table={plan3d.table}
               board={room.board}
               people={room.people}
               teacherName={info?.teacherName ?? null}
@@ -506,7 +513,7 @@ export default function Student() {
         {controls}
         <div className={`zoombar ${idle ? 'is-idle' : ''}`} role="group" aria-label="View">
           <button className={!atBoard ? 'is-on' : ''} onClick={() => zoomTo(0)}>
-            <Icon.desk /> My desk
+            <Icon.desk /> {plan3d.table ? 'My seat' : 'My desk'}
           </button>
           <button className={atBoard ? 'is-on' : ''} onClick={() => zoomTo(1)}>
             <Icon.zoom /> Board

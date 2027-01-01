@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { loadSlides, pagesWithInk, renderPage } from '@net360/board-engine';
+import { isApp, shareFile } from './native.ts';
 import { pageRect, type BoardState, type SessionInfo } from '@net360/protocol';
 
 export type NotesResult = 'saved' | 'empty' | 'cancelled' | 'error';
@@ -57,6 +58,7 @@ export async function saveNotesPdf(state: BoardState, info: SessionInfo | undefi
       await out.close();
       return 'saved';
     }
+    if (isApp) return (await shareFile(blob, fileName)) ? 'saved' : 'cancelled';
     download(blob, fileName);
     return 'saved';
   } catch (e) {
