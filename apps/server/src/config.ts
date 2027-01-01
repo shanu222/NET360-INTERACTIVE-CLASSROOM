@@ -48,6 +48,9 @@ export const config = {
     revenuecatApi: (env.REVENUECAT_API_BASE ?? 'https://api.revenuecat.com').replace(/\/+$/, ''),
   },
 
+  /** SHA-256 (hex) of the RTL team's admin key, for reading reports. Empty = nobody can. */
+  adminKeySha256: (env.ADMIN_API_KEY_SHA256 ?? '').trim().toLowerCase(),
+
   /** Sessions with no activity for this long are removed from memory. */
   sessionIdleMs: Number(env.SESSION_IDLE_HOURS ?? 12) * 3600_000,
 

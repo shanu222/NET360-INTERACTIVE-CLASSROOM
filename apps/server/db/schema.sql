@@ -111,3 +111,32 @@ CREATE TABLE IF NOT EXISTS free_classes (
   used_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_free_session ON free_classes (session_id);
+
+-- People the host removed from a meeting, so a server restart doesn't let them back in.
+-- Erased with the meeting.
+CREATE TABLE IF NOT EXISTS session_removed (
+  session_id    TEXT NOT NULL,
+  uid           TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  PRIMARY KEY (session_id, uid)
+);
+
+-- Reports people make about a person, a message or shared content. Kept for 90 days
+-- so they can be looked into, then erased.
+CREATE TABLE IF NOT EXISTS reports (
+  id            TEXT PRIMARY KEY,
+  at            INTEGER NOT NULL,
+  session_id    TEXT NOT NULL,
+  code          TEXT NOT NULL,
+  host_uid      TEXT NOT NULL,
+  from_uid      TEXT NOT NULL,
+  from_name     TEXT NOT NULL,
+  about_uid     TEXT,                           -- NULL = what was being shown
+  about_name    TEXT NOT NULL,
+  reason        TEXT NOT NULL,
+  note          TEXT NOT NULL DEFAULT '',
+  message       TEXT,                           -- the reported message, if it was one
+  status        TEXT NOT NULL DEFAULT 'open',   -- open | done
+  outcome       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports (status, at);

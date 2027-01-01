@@ -148,6 +148,15 @@ async function muteSources(admin: RoomServiceClient, sessionId: string, identity
   }
 }
 
+/** Put someone out of the media room (the host removed them). */
+export async function kick(server: number, sessionId: string, identity: string) {
+  try {
+    await servers[server]?.admin.removeParticipant(roomName(sessionId), identity);
+  } catch (e) {
+    if (!notInRoom(e)) console.error('[media] remove failed:', (e as Error).message);
+  }
+}
+
 /** Everyone in the media room. */
 export async function mediaParticipants(server: number, sessionId: string): Promise<string[]> {
   const admin = servers[server]?.admin;

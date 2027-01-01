@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
 import msgpackParser from 'socket.io-msgpack-parser';
 import { BoardSession, loadSlides } from '@net360/board-engine';
-import type { AudioState, ChatMessage, ChatSeen, PresentState, ClassState, ClientToServer, PersonPublic, RosterEntry, ServerToClient, Welcome } from '@net360/protocol';
+import type { AudioState, ChatMessage, ChatSeen, PresentState, ClassState, ClientToServer, PersonPublic, RemovedPerson, RosterEntry, ServerToClient, Welcome } from '@net360/protocol';
 import { useAuth } from './auth.tsx';
 import { API_URL } from './env.ts';
 
@@ -21,6 +21,8 @@ export interface Classroom {
   welcome: Welcome | null;
   cls: ClassState | null;
   roster: RosterEntry[];
+  /** Host only: people removed from this meeting. */
+  removed: RemovedPerson[];
   /** Everyone in the room (for the 3D classroom). */
   people: PersonPublic[];
   hand: boolean;
@@ -70,6 +72,7 @@ export function useClassroom(
   const [welcome, setWelcome] = useState<Welcome | null>(null);
   const [cls, setCls] = useState<ClassState | null>(null);
   const [roster, setRoster] = useState<RosterEntry[]>([]);
+  const [removed, setRemoved] = useState<RemovedPerson[]>([]);
   const [people, setPeople] = useState<PersonPublic[]>([]);
   const [hand, setHand] = useState(false);
   const [chats, setChats] = useState<ChatItem[]>([]);
@@ -144,6 +147,7 @@ export function useClassroom(
     s.on('b', (ev) => board.remote(ev));
     s.on('cls', setCls);
     s.on('roster', setRoster);
+    s.on('removed', setRemoved);
     s.on('people', setPeople);
     s.on('hand', setHand);
     // History replaces the list, but keeps messages still on their way.
@@ -189,6 +193,8 @@ export function useClassroom(
     s.on('fail', (m) => {
       setError(m);
       setStatus('error');
+      // Final: don't let the connection closing look like a dropped line.
+      s.disconnect();
     });
     setSocket(s);
     sockRef.current = s;
@@ -234,5 +240,5 @@ export function useClassroom(
     };
   }, []);
 
-  return { status, error, ended, welcome, cls, roster, people, hand, chats, audio, present, seen, typing, notice, ...actions, board, socket };
+  return { status, error, ended, welcome, cls, roster, removed, people, hand, chats, audio, present, seen, typing, notice, ...actions, board, socket };
 }

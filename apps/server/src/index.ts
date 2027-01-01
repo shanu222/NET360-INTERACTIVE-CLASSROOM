@@ -24,8 +24,9 @@ import { authMode, config, dbEnabled, epoch, mediaEnabled, originAllowed, r2Enab
 import { putObject } from './storage.ts';
 import { mayTeach, userFromRequest, verifyUser } from './auth.ts';
 import { store, type Session } from './store.ts';
-import { checkServer, checkServers, closeRoom, mediaHealth, mediaParticipants, mediaToken, otherServer, pickServer, serverName, setAllow } from './media.ts';
+import { checkServer, checkServers, closeRoom, kick, mediaHealth, mediaParticipants, mediaToken, otherServer, pickServer, serverName, setAllow } from './media.ts';
 import { accountsIn, allowSession, billingReady, billingState, forgetHost, giveBackFree, hostPlan, webhookAllowed } from './billing.ts';
+import { adminAllowed, buildReport, closeReport, listReports, saveReport } from './reports.ts';
 import { dropSlides, loadSlide, saveSlide } from './slides.ts';
 import { BOARD_MODES, CLASS_SIZES, DURATIONS, MAX_CLASS, MAX_SCHEDULE_AHEAD_MS, MAX_SLIDES, SLIDE_RE, planById, validRect } from '@net360/protocol';
 import { migrate } from './db.ts';
@@ -82,7 +83,7 @@ app.get('/api/slides/:sid/:file', async (req, res) => {
 
 /** What this server can do — lets you confirm a deploy picked up the latest code. */
 const VERSION = (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.SOURCE_VERSION ?? 'local').slice(0, 7);
-const FEATURES = ['name-code-join', 'live-chat', 'read-receipts', 'class-audio', 'screen-share', 'slides', 'round-table', 'plans', 'audio-backup'];
+const FEATURES = ['name-code-join', 'live-chat', 'read-receipts', 'class-audio', 'screen-share', 'slides', 'round-table', 'plans', 'audio-backup', 'report-and-remove'];
 app.get('/api/health', (_req, res) =>
   res.json({ ok: true, version: VERSION, features: FEATURES, epoch, db: dbEnabled, r2: r2Enabled, audio: mediaEnabled, audioServers: mediaHealth(), billing: { ready: billingReady, enforced: config.billing.enforce }, auth: authMode }),
 );
@@ -92,6 +93,27 @@ app.get('/api/me', async (req, res) => {
   const user = await userFromRequest(req);
   if (!user) return res.status(401).json({ error: 'Sign in first.' });
   res.json({ name: user.name, email: user.email ?? null, canTeach: mayTeach(user) });
+});
+
+/** Reports made in meetings, for the RTL team to look into. */
+app.get('/api/admin/reports', async (req, res) => {
+  if (!adminAllowed(req.headers['x-rtl-admin-key'])) return res.status(401).json({ error: 'Not allowed.' });
+  try {
+    res.json({ reports: await listReports(req.query.status === 'done' ? 'done' : 'open') });
+  } catch (e) {
+    console.error('[reports] list:', (e as Error).message);
+    res.status(502).json({ error: 'The reports can’t be read just now.' });
+  }
+});
+app.patch('/api/admin/reports/:id', async (req, res) => {
+  if (!adminAllowed(req.headers['x-rtl-admin-key'])) return res.status(401).json({ error: 'Not allowed.' });
+  try {
+    await closeReport(req.params.id, req.body?.status === 'open' ? 'open' : 'done', String(req.body?.outcome ?? '').slice(0, 1000));
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[reports] update:', (e as Error).message);
+    res.status(502).json({ error: 'That couldn’t be saved just now.' });
+  }
 });
 
 /** Start a class. */
@@ -271,6 +293,8 @@ app.post('/api/sessions/:id/media-token', async (req, res) => {
   const s = store.get(req.params.id);
   if (!s) return res.status(404).json({ error: 'Class not found.' });
   if (!user) return res.status(401).json({ error: 'Sign in first.' });
+  // Only people in the class: its host, or someone who joined with the code and wasn't removed.
+  if (user.uid !== s.teacherUid && !s.roster.has(user.uid)) return res.status(403).json({ error: 'Join the class first.' });
   const t = await mediaToken({
     server: mediaServer(s),
     sessionId: s.info.id,
@@ -390,6 +414,30 @@ function flushPresence(s: Session) {
   io.to(room(s)).emit('cls', s.cls);
   io.to(teacherRoom(s)).emit('roster', rosterList(s));
   io.to(room(s)).emit('people', peopleList(s));
+}
+
+/** Who the host has removed, for the host's screens. */
+const removedList = (s: Session) => [...s.removed].map(([uid, name]) => ({ uid, name }));
+const REMOVED = 'You were removed from this meeting by the host.';
+
+/** The host removes someone: out of the room and the audio at once, and kept out. */
+function removePerson(s: Session, uid: string) {
+  const r = s.roster.get(uid);
+  if (!r) return;
+  s.removed.set(uid, r.name);
+  persist.removed(s, uid);
+  s.roster.delete(uid);
+  s.audio.allowed.delete(uid);
+  s.audio.blocked.delete(uid);
+  s.present.requests.delete(uid);
+  if (s.present.uid === uid) s.present.uid = null;
+  pushPresent(s);
+  io.to(userRoom(s, uid)).emit('fail', REMOVED);
+  setTimeout(() => io.in(userRoom(s, uid)).disconnectSockets(true), 500).unref();
+  if (mediaEnabled && s.media.server !== null) void kick(s.media.server, s.info.id, uid);
+  io.to(room(s)).emit('audio', audioState(s));
+  io.to(teacherRoom(s)).emit('removed', removedList(s));
+  pushPresence(s);
 }
 
 /** No room for one more student (anyone who has been in this class may always come back). */
@@ -561,6 +609,7 @@ io.use(async (socket, next) => {
     if (key.length < 16 || key.length > 64) return next(new Error('Please join again.'));
     if (name.length < 2) return next(new Error('Please enter your name.'));
     const uid = `g:${createHash('sha256').update(`${s.info.id}:${key}`).digest('base64url').slice(0, 22)}`;
+    if (s.removed.has(uid)) return next(new Error(REMOVED));
     if (classFull(s, uid)) return next(new Error('This class is full.'));
     Object.assign(data, { role: 'student', uid, name });
     return next();
@@ -583,6 +632,7 @@ io.use(async (socket, next) => {
     s.lastActive = Date.now();
     persist.started(s);
   }
+  if (!isTeacher && s.removed.has(uid)) return next(new Error(REMOVED));
   if (!isTeacher && classFull(s, uid)) return next(new Error('This class is full.'));
   Object.assign(data, { role: isTeacher ? 'teacher' : 'student', uid, name: user.name });
   next();
@@ -593,6 +643,13 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
   const s = store.get(sessionId);
   if (!s) return socket.disconnect(true);
   const canWrite = role === 'teacher';
+  // Removed while this screen was still connecting, or in the moment before it is closed.
+  if (role === 'student') {
+    if (s.removed.has(uid)) return socket.disconnect(true);
+    socket.use((_ev, next) => {
+      if (!s.removed.has(uid)) next();
+    });
+  }
 
   socket.join(room(s));
   if (role === 'teacher') socket.join(teacherRoom(s));
@@ -611,7 +668,10 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
   }
 
   socket.emit('welcome', { role, me: { uid, name, clientId }, session: s.info, cls: s.cls, canWrite, epoch });
-  if (role === 'teacher') socket.emit('roster', rosterList(s));
+  if (role === 'teacher') {
+    socket.emit('roster', rosterList(s));
+    socket.emit('removed', removedList(s));
+  }
   if (role === 'student') socket.emit('hand', s.roster.get(uid)!.hand);
   socket.emit('audio', audioState(s));
   socket.emit('present', presentState(s, role === 'teacher'));
@@ -731,6 +791,34 @@ io.on('connection', (socket: Socket<ClientToServer, ServerToClient>) => {
     s.audio.blocked.clear();
     for (const id of speaking) io.to(userRoom(s, id)).emit('mutedByTeacher');
     void pushAudio(s);
+  });
+
+  socket.on('removePerson', (who) => {
+    if (role === 'teacher') removePerson(s, String(who ?? ''));
+  });
+  socket.on('allowBack', (who) => {
+    const u = String(who ?? '');
+    if (role !== 'teacher' || !s.removed.delete(u)) return;
+    persist.removed(s, u);
+    io.to(teacherRoom(s)).emit('removed', removedList(s));
+  });
+  let reportTimes: number[] = [];
+  socket.on('report', async (msg, ack) => {
+    if (typeof ack !== 'function' || role === 'board') return;
+    const now = Date.now();
+    reportTimes = reportTimes.filter((t) => now - t < 600_000);
+    if (reportTimes.length >= 10) return ack({ error: 'That’s a lot of reports at once. Please wait a few minutes.' });
+    const r = buildReport(s, { uid, name, host: role === 'teacher' }, msg);
+    if (!r) return ack({ error: 'Choose who or what it is about, and a reason.' });
+    reportTimes.push(now);
+    try {
+      await saveReport(r);
+      console.warn(`[reports] new report ${r.id}: ${r.reason}`);
+      ack({ ok: true });
+    } catch (e) {
+      console.error('[reports] save failed:', (e as Error).message);
+      ack({ error: 'Your report couldn’t be sent just now. Please try again.' });
+    }
   });
 
   // Catch-up: replay what was missed, or send the whole board.

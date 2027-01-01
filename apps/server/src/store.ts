@@ -39,6 +39,8 @@ export interface Session {
   slides: number;
   /** Which audio server this class is on (see media.ts); null until someone joins the audio. */
   media: { server: number | null; movedAt: number; failed: Map<string, number> };
+  /** People the host removed (uid → name); they can't come back unless the host allows it. */
+  removed: Map<string, string>;
   /** Time warnings already given (free class). */
   warned: Set<number>;
 }
@@ -83,6 +85,7 @@ class Store {
       present: { uid: null, requests: new Map() },
       slides: 0,
       media: { server: null, movedAt: 0, failed: new Map() },
+      removed: new Map(),
       warned: new Set(),
     };
     this.byId.set(id, s);
@@ -107,6 +110,7 @@ class Store {
       present: { uid: null, requests: new Map() },
       slides: 0,
       media: { server: null, movedAt: 0, failed: new Map() },
+      removed: new Map(),
       warned: new Set(),
     };
     this.byId.set(s.info.id, s);

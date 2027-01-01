@@ -1,3 +1,4 @@
+import { Agree, useTerms } from '../components/Safety.tsx';
 import { isApp } from '../lib/native.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -23,6 +24,7 @@ function codeFrom(text: string): string | null {
 }
 
 export default function Join() {
+  const terms = useTerms();
   const [params] = useSearchParams();
   const nav = useNavigate();
   const [code, setCode] = useState(params.get('code')?.toUpperCase() ?? '');
@@ -123,7 +125,7 @@ export default function Join() {
   }, [scanning]);
 
   const enter = () => {
-    if (!found || cleanName.length < 2) return;
+    if (!found || cleanName.length < 2 || !terms.agreed) return;
     rememberCode(found.session.id, found.session.code);
     rememberName(cleanName.slice(0, 40));
     setEntering(true);
@@ -168,9 +170,10 @@ export default function Join() {
                 now={Date.now() + skew}
                 name={name}
                 setName={setName}
+                terms={terms}
                 waiting={waiting}
                 onWait={() => {
-                  if (cleanName.length < 2) return;
+                  if (cleanName.length < 2 || !terms.agreed) return;
                   rememberName(cleanName.slice(0, 40));
                   setWaiting(true);
                 }}
@@ -213,7 +216,8 @@ export default function Join() {
                       aria-label="Your name"
                     />
                   </label>
-                  <button className="btn btn--primary btn--wide" disabled={cleanName.length < 2}>
+                  <Agree agreed={terms.agreed} onChange={terms.setAgreed} />
+                  <button className="btn btn--primary btn--wide" disabled={cleanName.length < 2 || !terms.agreed}>
                     Join now
                   </button>
                 </form>
@@ -268,6 +272,7 @@ function WaitCard({
   now,
   name,
   setName,
+  terms,
   waiting,
   onWait,
   onWrong,
@@ -276,6 +281,7 @@ function WaitCard({
   now: number;
   name: string;
   setName: (n: string) => void;
+  terms: ReturnType<typeof useTerms>;
   waiting: boolean;
   onWait: () => void;
   onWrong: () => void;
@@ -347,7 +353,8 @@ function WaitCard({
               aria-label="Your name"
             />
           </label>
-          <button className="btn btn--primary btn--wide" disabled={clean.length < 2}>
+          <Agree agreed={terms.agreed} onChange={terms.setAgreed} />
+          <button className="btn btn--primary btn--wide" disabled={clean.length < 2 || !terms.agreed}>
             Join when it starts
           </button>
         </form>

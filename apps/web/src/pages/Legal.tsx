@@ -42,6 +42,7 @@ export function Privacy() {
       <ul>
         <li>Voice and shared screens are sent live and are not recorded by us.</li>
         <li>The whiteboard and messages are saved while the meeting is running, so a short interruption doesn’t lose them. They are erased within minutes after it ends, or after it has been left idle.</li>
+        <li>If someone makes a report, we keep it for 90 days to look into it: who made it, who or what it is about, the reason, and the message if one was reported.</li>
         <li>Your plan is kept while you have an account.</li>
         <li>A one-way code made from your email address is kept to show that your free class was used. It can’t be turned back into the address.</li>
       </ul>
@@ -67,7 +68,14 @@ export function Terms() {
       <ul>
         <li>Hosts must be 18 or older and are responsible for their meetings and classes and for whom they invite.</li>
         <li>Don’t use Meeto360 for anything unlawful, to harass anyone, to share content you have no right to share, or to disrupt the service.</li>
+        <li>These are never allowed in what you say, write, show or share: harassment, bullying, threats, hate, sexual content, anything that harms or exploits children, encouragement of violence or self-harm, scams, spam, and other people’s private information.</li>
         <li>Get people’s agreement before you record a meeting by your own means.</li>
+      </ul>
+      <h2>Reporting and blocking</h2>
+      <ul>
+        <li>Anyone in a meeting can report a person, a message or what is being shown, from inside the meeting. You can also write to <Mail />.</li>
+        <li>Hosts can remove and block anyone in their meeting. Participants can block the host’s private messages.</li>
+        <li>We look into reports and may warn people, end meetings or close accounts. We report child abuse material to the authorities.</li>
       </ul>
       <h2>Free class and plans</h2>
       <ul>
@@ -106,7 +114,7 @@ export function DeleteAccount() {
       ) : (
         <>
           <p>This removes your sign-in, your meetings and classes (any that are running end for everyone) and our record of your plan. It can’t be undone.</p>
-          <p>We keep only a one-way code showing that your free class was used. It can’t be turned back into your email address.</p>
+          <p>We keep a one-way code showing that your free class was used. It can’t be turned back into your email address. Any report made by or about you is kept until it is 90 days old.</p>
           <p><b>Deleting your account doesn’t cancel a subscription.</b> Cancel it first in Google Play → Payments &amp; subscriptions → Subscriptions.</p>
           {ready && !user && <div className="legal__box"><SignIn prompt="Sign in to the account you want to delete." /></div>}
           {user && (
