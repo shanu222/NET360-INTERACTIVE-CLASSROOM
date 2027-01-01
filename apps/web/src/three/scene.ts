@@ -360,7 +360,7 @@ export class ClassroomScene {
     const t = Math.tan((this.camera.fov * Math.PI) / 360);
     const dist = (w: number, h: number) => Math.max(this.B.w / w / 2 / (t * aspect), this.B.h / h / 2 / t);
     // Back far enough to see the near chairs too, but never so far that the display gets small.
-    const near = upright ? dist(0.96, 0.9) : dist(wide, high);
+    const near = upright ? dist(0.8, 0.8) : dist(wide, high);
     // (A big meeting needs more distance, or the picture is taken from inside the ring.)
     const give = outer > 4.5 ? 0.48 : 0.66;
     const far = upright ? near : dist(wide * give, high * give);
