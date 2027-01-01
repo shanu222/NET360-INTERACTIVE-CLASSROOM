@@ -262,6 +262,19 @@ svg { display: block; }
   box-shadow: 0 8px 14px -6px rgba(30, 18, 8, 0.6);
 }
 
+/* A meeting: walnut slats and a wall display, not plaster and a chalkboard. */
+.room--meeting { --slate: #151c26; --slate-2: #1d2733; --oak-dark: #0c0d0f; background: #1a1512; }
+.room--meeting .room__wall {
+  background:
+    linear-gradient(90deg, rgba(10, 6, 3, 0.55), transparent 30% 70%, rgba(10, 6, 3, 0.55)),
+    repeating-linear-gradient(90deg, #6b452c 0 9px, #5a3822 9px 20px, #3d2615 20px 24px, #140d08 24px 30px);
+}
+.room--meeting .room__light { background: radial-gradient(70% 50% at 50% 0%, rgba(255, 226, 180, 0.32), transparent 70%), linear-gradient(180deg, transparent 60%, rgba(8, 6, 5, 0.6)); }
+.room--meeting.room--console .room__wall { filter: brightness(0.55); }
+.room--meeting .slate { background: radial-gradient(90% 70% at 30% 0%, rgba(150, 180, 220, 0.09), transparent 60%), linear-gradient(160deg, var(--slate-2) 0%, var(--slate) 55%, #10151d 100%); }
+.room--meeting .slate--page { background: #ffffff; }
+.room--meeting .slate::after { display: none; }
+
 /* ---------------------------------------------------------------------
    Shared bits
    --------------------------------------------------------------------- */
@@ -1066,6 +1079,8 @@ svg { display: block; }
 .zoombar button.is-on { background: rgba(245, 239, 228, 0.16); color: var(--ivory); }
 .zoombar__hint { padding: 0 10px 0 6px; font-size: 12px; color: rgba(245, 239, 228, 0.55); }
 @media (max-width: 700px) { .zoombar__hint { display: none; } }
+/* Narrow screens: above the action buttons, not under them. */
+@media (max-width: 560px) { .zoombar { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px); } }
 
 /* Teacher: Room ↔ Board switch in the top bar */
 .seg {

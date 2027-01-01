@@ -5,7 +5,7 @@ import type { BoardRenderer } from '@net360/board-engine';
 import { useClassroom } from '../lib/classroom.ts';
 import { useIdle, usePageInfo } from '../lib/hooks.ts';
 import { useSaveNotes } from '../lib/notes.ts';
-import { Classroom3D, can3d, prefers3d, useRoomPlan } from '../lib/webgl.ts';
+import { Classroom3D, can3d, prefers3d, useOpenMeetingRoom, useRoomPlan } from '../lib/webgl.ts';
 import { Environment } from '../components/Environment.tsx';
 import { Stage, useBoardView } from '../components/Stage.tsx';
 import { Icon } from '../components/Icons.tsx';
@@ -128,6 +128,7 @@ export default function Student() {
   // Slides come up large: from the classroom, a presentation switches to the flat board,
   // and back to the classroom when the teacher returns to the whiteboard.
   const [in3d, setIn3d] = useState(() => prefers3d() && view.mode === 'board');
+  useOpenMeetingRoom(room.welcome?.session.kind, view.mode === 'board', () => setIn3d(true));
   const autoFlat = useRef(false);
   const lastMode = useRef(view.mode);
   useEffect(() => {
@@ -270,7 +271,7 @@ export default function Student() {
           </span>
         )}
         {can3d() && (
-          <button className="topline__btn" onClick={toggle3d} aria-label={in3d ? 'Show the board only' : 'Show the classroom'} title={in3d ? 'Board only' : 'Classroom view'}>
+          <button className="topline__btn" onClick={toggle3d} aria-label={in3d ? 'Show the board only' : plan3d.table ? 'Show the meeting room' : 'Show the classroom'} title={in3d ? 'Board only' : plan3d.table ? 'Meeting room view' : 'Classroom view'}>
             {in3d ? <Icon.board /> : <Icon.cube />}
           </button>
         )}
@@ -544,26 +545,27 @@ export default function Student() {
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }}
           >
-            <Classroom3D
+            {/* Wait to know what it is: a meeting never shows a classroom first. */}
+            {info && <Classroom3D
               view="student"
               students={plan3d.students} table={plan3d.table}
               board={room.board}
               people={room.people}
               teacherName={info?.teacherName ?? null}
-              hideUid={room.welcome?.me.uid}
+              hideUid={plan3d.table ? undefined : room.welcome?.me.uid}
               seat={room.people.find((p) => p.uid === room.welcome?.me.uid)?.seat ?? null}
               zoom={zoomCmd}
               onZoom={(t) => setAtBoard(t > 0.5)}
               onRenderer={setRenderer}
             >
               {onBoard}
-            </Classroom3D>
+            </Classroom3D>}
           </motion.div>
         </Suspense>
         {controls}
         <div className={`zoombar ${idle ? 'is-idle' : ''}`} role="group" aria-label="View">
           <button className={!atBoard ? 'is-on' : ''} onClick={() => zoomTo(0)}>
-            <Icon.desk /> {plan3d.table ? 'My seat' : 'My desk'}
+            <Icon.desk /> {plan3d.table ? 'Table' : 'My desk'}
           </button>
           <button className={atBoard ? 'is-on' : ''} onClick={() => zoomTo(1)}>
             <Icon.zoom /> Board
@@ -575,7 +577,7 @@ export default function Student() {
   }
 
   return (
-    <Environment variant="full" entering={entering}>
+    <Environment variant="full" entering={entering} meeting={plan3d.table}>
       <div className="stagebox">
         <Stage board={room.board} view={view} browse onRenderer={setRenderer} />
       </div>

@@ -16,7 +16,7 @@ import { Icon } from '../components/Icons.tsx';
 import { StatusPill, friendly } from './Student.tsx';
 import { words } from '../lib/words.ts';
 import { Ended } from '../components/Ended.tsx';
-import { Classroom3D, can3d, prefers3d, useRoomPlan } from '../lib/webgl.ts';
+import { Classroom3D, can3d, prefers3d, useOpenMeetingRoom, useRoomPlan } from '../lib/webgl.ts';
 import { Lobby } from '../components/Lobby.tsx';
 import { ReportDialog } from '../components/Safety.tsx';
 import { ChatPop, ChatThread, useIncoming, useUnread } from '../components/Chat.tsx';
@@ -65,6 +65,7 @@ export default function Teacher() {
   const [thread, setThread] = useState<string | null>(null);
   // 'room': the 3D classroom, writing straight onto its board · 'board': the large flat board
   const [mode, setMode] = useState<'room' | 'board'>(() => (prefers3d() ? 'room' : 'board'));
+  useOpenMeetingRoom(room.welcome?.session.kind, true, () => setMode('room'));
   // Walking around the 3D classroom (writing pauses while walking).
   const [walking, setWalking] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -923,7 +924,7 @@ export default function Teacher() {
     return (
       <div className={`stage3d stage3d--teacher tool-${pen.tool}`}>
         <Suspense fallback={<div className="stage3d__loading" />}>
-          <Classroom3D
+          {info && <Classroom3D
             view="teacher"
             students={plan3d.students} table={plan3d.table}
             board={room.board}
@@ -936,7 +937,7 @@ export default function Teacher() {
               if (pi) pi.onHistory = (u, r) => setHist({ undo: u, redo: r });
             }}
             onRenderer={setRenderer}
-          />
+          />}
         </Suspense>
         {body}
         {walking && (
@@ -950,5 +951,5 @@ export default function Teacher() {
       </div>
     );
   }
-  return <Environment variant="console">{body}</Environment>;
+  return <Environment variant="console" meeting={plan3d.table}>{body}</Environment>;
 }

@@ -11,14 +11,18 @@ import {
   MeshBasicMaterial,
   PCFSoftShadowMap,
   PerspectiveCamera,
+  PMREMGenerator,
   Scene,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BOARD, buildRoom, type Place, type Room } from './room.ts';
+import { buildMeetingRoom } from './meetingRoom.ts';
 import { PeopleLayer, type PersonInRoom } from './people.ts';
-import { fontsReady, slateBackground, welcomeBoard } from './textures.ts';
+import { displayBackground, fontsReady, slateBackground, welcomeBoard } from './textures.ts';
 
 /**
  * student   — from the student's own desk, zoomable all the way to the board
@@ -56,6 +60,7 @@ export class ClassroomScene {
   private scene = new Scene();
   private camera = new PerspectiveCamera(38, 1, 0.1, 120);
   private room: Room;
+  private reflections: WebGLRenderTarget | null = null;
   private people: PeopleLayer;
   /** Ink sits on two transparent layers over the slate: finished strokes and strokes in progress. */
   private inkCommitted: Mesh;
@@ -132,7 +137,19 @@ export class ClassroomScene {
 
     this.scene.background = new Color('#2a2119');
     // Big halls skip shadows on phones and in the small views; everywhere else they stay.
-    this.room = buildRoom({ shadows: !small && !light, students, table });
+    const shadows = !small && !light;
+    this.room = table ? buildMeetingRoom({ shadows, people: students }) : buildRoom({ shadows, students });
+    if (table) {
+      // Soft reflections, so the table, chrome and glass look like what they are.
+      const pmrem = new PMREMGenerator(this.renderer);
+      const studio = new RoomEnvironment();
+      this.reflections = pmrem.fromScene(studio, 0.04);
+      studio.dispose();
+      pmrem.dispose();
+      this.scene.environment = this.reflections.texture;
+      this.scene.environmentIntensity = 0.35;
+      this.renderer.toneMappingExposure = 1.02;
+    }
     this.scene.add(this.room.group);
     this.people = new PeopleLayer(this.room.seats, this.room.teacherSpot, this.room.hostSeat);
     this.scene.add(this.people.group);
@@ -140,7 +157,7 @@ export class ClassroomScene {
     // The board: a static slate (or the welcome message) with two ink layers on top.
     // Each layer uploads to the GPU only when it changes — finished strokes rarely,
     // the stroke being written once per frame while the pen moves.
-    this.slateTex = this.canvasTexture(view === 'lobby' ? welcomeBoard(BOARD_TEX.w, BOARD_TEX.h) : slateBackground(BOARD_TEX.w, BOARD_TEX.h));
+    this.slateTex = this.canvasTexture(view === 'lobby' ? welcomeBoard(BOARD_TEX.w, BOARD_TEX.h) : table ? displayBackground(BOARD_TEX.w, BOARD_TEX.h) : slateBackground(BOARD_TEX.w, BOARD_TEX.h));
     const boardMat = this.room.board.material as MeshBasicMaterial;
     boardMat.map = this.slateTex;
     boardMat.color.set('#ffffff');
@@ -261,18 +278,23 @@ export class ClassroomScene {
       case 'student': {
         // Desk: the student's own seat, at seated eye height, looking at the board.
         const seat = this.seat?.pos ?? new Vector3(0, 0.47, 7.3);
-        if (this.room.hostSeat) {
-          // At the round table: a little behind the chair, so the table and the others are in view.
-          const ry = this.seat?.ry ?? 0;
-          this.poses.desk.pos.set(seat.x + Math.sin(ry) * 0.3, 1.58, seat.z + Math.cos(ry) * 0.3);
-        } else this.poses.desk.pos.set(seat.x * 0.94, 1.42, seat.z - 0.05);
-        this.poses.desk.target.set(0, this.B.y - 0.32, 0);
-        // Wide enough that the whole board fits from this seat, with the own desk at the bottom.
-        const dist = this.poses.desk.pos.distanceTo(new Vector3(0, this.B.y, this.B.z));
-        const deg = (r: number) => (r * 180) / Math.PI;
-        const byHeight = 2 * deg(Math.atan((this.B.h * 0.5 * 1.45) / dist));
-        const byWidth = 2 * deg(Math.atan((this.B.w * 0.5 * 1.18) / (dist * aspect)));
-        this.poses.desk.fov = Math.min(80, Math.max(42, byHeight, byWidth) + 4);
+        if (this.room.table) {
+          // At the round table: the whole table and everyone at it, seen from this person's side.
+          this.frameMeeting(0.56, 0.54);
+          const side = Math.sin(this.seat?.ry ?? 0) * (aspect < 0.9 ? 0.5 : 1.7);
+          this.poses.desk.pos.copy(this.base.pos).setX(side);
+          this.poses.desk.target.copy(this.base.target);
+          this.poses.desk.fov = cam.fov;
+        } else {
+          this.poses.desk.pos.set(seat.x * 0.94, 1.42, seat.z - 0.05);
+          this.poses.desk.target.set(0, this.B.y - 0.32, 0);
+          // Wide enough that the whole board fits from this seat, with the own desk at the bottom.
+          const dist = this.poses.desk.pos.distanceTo(new Vector3(0, this.B.y, this.B.z));
+          const deg = (r: number) => (r * 180) / Math.PI;
+          const byHeight = 2 * deg(Math.atan((this.B.h * 0.5 * 1.45) / dist));
+          const byWidth = 2 * deg(Math.atan((this.B.w * 0.5 * 1.18) / (dist * aspect)));
+          this.poses.desk.fov = Math.min(80, Math.max(42, byHeight, byWidth) + 4);
+        }
         // Board: straight in front of it, filling the screen.
         const boardFov = 40;
         const d = fit(0.97, 0.93, boardFov);
@@ -283,6 +305,10 @@ export class ClassroomScene {
         break;
       }
       case 'teacher': {
+        if (this.room.table) {
+          this.frameMeeting(0.56, 0.54);
+          break;
+        }
         cam.fov = 36;
         const d = fit(0.64, 0.6, 36);
         this.base.pos.set(0, 2.45 + (this.B.y - BOARD.y) * 0.7, this.B.z + d);
@@ -290,6 +316,10 @@ export class ClassroomScene {
         break;
       }
       case 'display': {
+        if (this.room.table) {
+          this.frameMeeting(0.6, 0.56);
+          break;
+        }
         cam.fov = 34;
         const d = fit(0.56, 0.56, 34);
         this.base.pos.set(0, 2.35 + (this.B.y - BOARD.y) * 0.7, this.B.z + d);
@@ -314,6 +344,29 @@ export class ClassroomScene {
     }
     cam.aspect = aspect;
     cam.updateProjectionMatrix();
+  }
+
+  /**
+   * Meetings: from behind the far side of the table, slightly above it — the display
+   * fills the top of the picture and the table with everyone around it the rest.
+   */
+  private frameMeeting(wide: number, high: number) {
+    const { cz, outer } = this.room.table!;
+    const aspect = this.width / this.height;
+    const upright = aspect < 0.9;
+    this.camera.fov = upright ? 66 : 46;
+    const t = Math.tan((this.camera.fov * Math.PI) / 360);
+    const dist = (w: number, h: number) => Math.max(this.B.w / w / 2 / (t * aspect), this.B.h / h / 2 / t);
+    // Back far enough to see the near chairs too, but never so far that the display gets small.
+    const near = upright ? dist(0.96, 0.9) : dist(wide, high);
+    const far = upright ? near : dist(wide * 0.66, high * 0.66);
+    const z = Math.min(this.room.dims.D - 0.5, Math.max(near, Math.min(cz + outer + 2.9, far)));
+    const top = this.room.dims.H - 0.7;
+    this.base.pos.set(0, Math.min(top, 3.5 + Math.max(0, z - 9) * 0.1), z);
+    // Look so the top of the display sits just under the top bar.
+    const up = Math.atan2(this.B.y + this.B.h / 2 - this.base.pos.y, z);
+    const tilt = up - Math.atan(t * (upright ? 0.72 : 0.8));
+    this.base.target.set(0, this.base.pos.y + Math.tan(tilt) * z, 0);
   }
 
   /** Blend the desk and board poses by the current zoom. */
@@ -693,6 +746,7 @@ export class ClassroomScene {
       m.material?.map?.dispose();
       m.material?.dispose();
     });
+    this.reflections?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

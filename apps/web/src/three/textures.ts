@@ -975,3 +975,147 @@ export async function fontsReady() {
     /* system fonts are fine */
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Meeting room                                                        */
+/* ------------------------------------------------------------------ */
+
+/** The wall display when nothing is shown: near-black with a soft sheen. */
+export function displayBackground(w: number, h: number): HTMLCanvasElement {
+  const [c, ctx] = make(w, h);
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, '#1d2733');
+  g.addColorStop(0.55, '#151c26');
+  g.addColorStop(1, '#10151d');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const sheen = ctx.createRadialGradient(w * 0.3, 0, 0, w * 0.3, 0, w * 0.7);
+  sheen.addColorStop(0, 'rgba(150,180,220,0.09)');
+  sheen.addColorStop(1, 'rgba(150,180,220,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, w, h);
+  return c;
+}
+
+/** Vertical walnut slats with dark gaps between them (one tile is 1.2 m). */
+export function walnutSlats(): Texture {
+  const [c, ctx] = make(512, 1024);
+  const r = rng(41);
+  ctx.fillStyle = '#17100b';
+  ctx.fillRect(0, 0, 512, 1024);
+  const n = 16;
+  const pitch = 512 / n;
+  for (let i = 0; i < n; i++) {
+    const x = i * pitch + 3;
+    const w = pitch - 8;
+    const l = 25 + r() * 7;
+    const g = ctx.createLinearGradient(x, 0, x + w, 0);
+    g.addColorStop(0, `hsl(24 38% ${l + 6}%)`);
+    g.addColorStop(0.5, `hsl(24 38% ${l}%)`);
+    g.addColorStop(1, `hsl(24 38% ${l - 8}%)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, w, 1024);
+    for (let k = 0; k < 9; k++) {
+      ctx.fillStyle = `rgba(20,10,4,${0.06 + r() * 0.12})`;
+      ctx.fillRect(x + r() * w, 0, 0.6 + r() * 1.2, 1024);
+    }
+  }
+  return tex(c, [1, 1]);
+}
+
+/** Office carpet tiles, each laid a quarter turn from the next (one tile of this picture is 2 m). */
+export function carpet(): Texture {
+  const S = 512;
+  const [c, ctx] = make(S, S);
+  const r = rng(77);
+  const half = S / 2;
+  for (const [x, y, l] of [[0, 0, 31], [1, 0, 33], [0, 1, 33], [1, 1, 31]]) {
+    ctx.fillStyle = `hsl(212 10% ${l}%)`;
+    ctx.fillRect(x * half, y * half, half, half);
+  }
+  for (let i = 0; i < 16000; i++) {
+    const x = r() * S;
+    const y = r() * S;
+    const turned = (x < half) === (y < half);
+    ctx.fillStyle = r() < 0.5 ? `rgba(255,255,255,${r() * 0.09})` : `rgba(0,0,0,${r() * 0.16})`;
+    ctx.fillRect(x, y, turned ? 1.4 : 5, turned ? 5 : 1.4);
+  }
+  return tex(c, [1, 1]);
+}
+
+/** The city through the glass wall, in morning haze (16 m of it, and it tiles). */
+export function skyline(): Texture {
+  const W = 2048, H = 512;
+  const [c, ctx] = make(W, H);
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#9dbbd6');
+  sky.addColorStop(0.55, '#cfdde7');
+  sky.addColorStop(1, '#eee9df');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  const r = rng(19);
+  for (const [base, min, span, color, step] of [[H, 110, 130, '#b9c9d6', 44], [H, 70, 150, '#9db1c1', 62], [H, 30, 120, '#7f95a6', 84]] as const) {
+    for (let x = 0; x < W; ) {
+      const w = Math.min(W - x, step * (0.6 + r() * 0.8));
+      const h = min + r() * span * (r() < 0.15 ? 1.5 : 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, base - h, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      for (let yy = base - h + 8; yy < H; yy += 9) for (let xx = x + 4; xx < x + w - 5; xx += 8) if (r() < 0.6) ctx.fillRect(xx, yy, 4, 4);
+      x += w + r() * 10;
+    }
+  }
+  const haze = ctx.createLinearGradient(0, H * 0.5, 0, H);
+  haze.addColorStop(0, 'rgba(238,236,230,0)');
+  haze.addColorStop(1, 'rgba(238,236,230,0.55)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, W, H);
+  return tex(c, [1, 1]);
+}
+
+/** A calm abstract in the room's colours. */
+export function boardroomArt(seed: number): Texture {
+  const W = 760, H = 480;
+  const [c, ctx] = make(W, H);
+  const r = rng(seed * 131);
+  ctx.fillStyle = '#ece7dd';
+  ctx.fillRect(0, 0, W, H);
+  const colors = ['#2d4256', '#b08d57', '#8c9aa5', '#c8b593', '#53677a', '#1f2c3a'];
+  for (let i = 0; i < 7; i++) {
+    const y0 = H * (0.25 + i * 0.11);
+    const amp = 20 + r() * 46;
+    const phase = r() * 6.28;
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) ctx.lineTo(x, y0 + Math.sin(x / (110 + i * 17) + phase) * amp);
+    ctx.lineTo(W, H);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#c99a4c';
+  ctx.beginPath();
+  ctx.arc(W * (0.2 + r() * 0.6), H * 0.2, 34, 0, Math.PI * 2);
+  ctx.fill();
+  grain(ctx, W, H, 0.05, seed);
+  return tex(c);
+}
+
+/** What an open laptop shows: a document and a small chart. */
+export function laptopScreen(): Texture {
+  const [c, ctx] = make(256, 160);
+  ctx.fillStyle = '#eef1f4';
+  ctx.fillRect(0, 0, 256, 160);
+  ctx.fillStyle = '#2a3b4f';
+  ctx.fillRect(0, 0, 256, 16);
+  ctx.fillRect(0, 16, 44, 144);
+  ctx.fillStyle = '#9aa6b2';
+  for (let i = 0; i < 9; i++) ctx.fillRect(58, 32 + i * 13, 60 + ((i * 37) % 32), 4);
+  const bars = [30, 46, 38, 62, 54, 78];
+  bars.forEach((h, i) => {
+    ctx.fillStyle = i === 5 ? '#c99a4c' : '#5f7c99';
+    ctx.fillRect(168 + i * 13, 140 - h, 9, h);
+  });
+  return tex(c);
+}

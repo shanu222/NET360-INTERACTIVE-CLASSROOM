@@ -15,6 +15,7 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  TorusGeometry,
   type Vector3,
 } from 'three';
 import { deskCard, nameTag } from './textures.ts';
@@ -135,6 +136,13 @@ function nameCard(name: string): Group {
   return g;
 }
 
+/** The same card on the meeting table: in the middle of the place, past the laptop, read from across. */
+function tableCard(name: string): Group {
+  const g = nameCard(name);
+  g.position.set(0, 0.76 + 0.05 - 0.47, -0.84);
+  return g;
+}
+
 /** A seated student, facing the board (−z). */
 function seated(uid: string, hand: boolean): Group {
   const l = look(uid);
@@ -177,6 +185,123 @@ function seated(uid: string, hand: boolean): Group {
     right.rotation.x = 1.15;
   }
   g.add(right);
+  g.traverse((o) => {
+    if ((o as Mesh).isMesh) (o as Mesh).castShadow = true;
+  });
+  return g;
+}
+
+const UP = new V3(0, 1, 0);
+/** A limb from one joint to the next. */
+function limb(from: [number, number, number], to: [number, number, number], radius: number, m: MeshStandardMaterial) {
+  const a = new V3(...from);
+  const d = new V3(...to).sub(a);
+  const key = `${radius}:${d.length().toFixed(3)}`;
+  let geo = limbs.get(key);
+  if (!geo) limbs.set(key, (geo = new CapsuleGeometry(radius, d.length(), 4, 10)));
+  const mesh = new Mesh(geo, m);
+  mesh.position.copy(a).addScaledVector(d, 0.5);
+  mesh.quaternion.setFromUnitVectors(UP, d.normalize());
+  return mesh;
+}
+const limbs = new Map<string, CapsuleGeometry>();
+
+const JACKETS = ['#27324a', '#2e3138', '#3d4450', '#4a3b35', '#22403c', '#54323c', '#5c6470'];
+const TIES = ['#7a2e36', '#2d4a6e', '#8a6a35', '#3a4d45'];
+const SHIRTS = ['#f2f0ea', '#dfe8f2', '#f2f0ea', '#e9dfd3'];
+const P = {
+  /** Shirt front: a V between the lapels. */
+  collar: new CylinderGeometry(0.062, 0.006, 0.2, 18),
+  tie: new CylinderGeometry(0.01, 0.017, 0.17, 8),
+  mouth: new TorusGeometry(0.026, 0.0035, 6, 14, Math.PI * 0.7),
+  ear: new SphereGeometry(0.022, 10, 8),
+  nose: new SphereGeometry(0.016, 10, 8),
+  cap: new SphereGeometry(0.12, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  hand: new SphereGeometry(0.042, 12, 10),
+  shoe: new CapsuleGeometry(0.042, 0.13, 4, 8),
+};
+
+/**
+ * Someone in a meeting, facing the table (−z): business clothes, sitting upright
+ * with feet on the floor and hands on the table (or in the lap, in the chairs behind it).
+ */
+function seatedAtMeeting(uid: string, hand: boolean, atTable: boolean): Group {
+  const l = look(uid);
+  const h = hash(uid);
+  const jacket = mat(JACKETS[(h >>> 11) % JACKETS.length], 0.8);
+  const skin = mat(l.skin, 0.65);
+  const hair = mat(l.hair, 0.7);
+  const trousers = mat('#22252c', 0.85);
+  const g = new Group();
+  const torso = new Mesh(G.torso, jacket);
+  torso.scale.set(1.18, 0.98, 0.74);
+  torso.position.set(0, 0.34, 0.02);
+  const shirt = new Mesh(P.collar, mat(SHIRTS[(h >>> 15) % SHIRTS.length], 0.8));
+  shirt.scale.set(1, 1, 0.42);
+  shirt.position.set(0, 0.515, -0.082);
+  shirt.rotation.x = 0.14;
+  const mouth = new Mesh(P.mouth, mat('#7a4034', 0.7));
+  mouth.position.set(0, 0.765, -0.104);
+  mouth.rotation.z = Math.PI * 1.15;
+  g.add(mouth);
+  if (!l.longHair) {
+    const tie = new Mesh(P.tie, mat(TIES[(h >>> 18) % TIES.length], 0.6));
+    tie.scale.z = 0.5;
+    tie.position.set(0, 0.505, -0.108);
+    tie.rotation.x = 0.14;
+    g.add(tie);
+  }
+  const neck = new Mesh(G.neck, skin);
+  neck.position.y = 0.655;
+  const head = new Mesh(G.head, skin);
+  head.scale.set(0.94, 1.12, 1);
+  head.position.y = 0.79;
+  const nose = new Mesh(P.nose, skin);
+  nose.position.set(0, 0.783, -0.113);
+  const cap = new Mesh(P.cap, hair);
+  cap.scale.set(0.97, 1.12, 1.03);
+  cap.position.set(0, 0.8, 0.012);
+  cap.rotation.x = 0.62;
+  g.add(torso, shirt, neck, head, nose, cap, eyes(0.795, -1));
+  for (const x of [-0.106, 0.106]) {
+    const ear = new Mesh(P.ear, skin);
+    ear.scale.set(0.5, 1.2, 0.8);
+    ear.position.set(x, 0.785, 0.005);
+    g.add(ear);
+  }
+  if (l.longHair) {
+    const back = new Mesh(G.longHair, hair);
+    back.position.set(0, 0.69, 0.075);
+    back.scale.set(1.12, 1, 0.6);
+    g.add(back);
+  }
+  for (const s of [-1, 1]) {
+    const knee: [number, number, number] = [s * 0.11, 0.09, -0.42];
+    g.add(limb([s * 0.09, 0.08, -0.02], knee, 0.07, trousers), limb(knee, [s * 0.115, -0.36, -0.44], 0.05, trousers));
+    const shoe = new Mesh(P.shoe, mat('#17130f', 0.4));
+    shoe.rotation.x = Math.PI / 2;
+    shoe.position.set(s * 0.115, -0.425, -0.49);
+    g.add(shoe);
+    const shoulder: [number, number, number] = [s * 0.19, 0.52, 0.02];
+    if (hand && s === 1) {
+      g.add(limb(shoulder, [0.27, 0.72, -0.06], 0.046, jacket), limb([0.27, 0.72, -0.06], [0.25, 0.97, -0.08], 0.038, jacket));
+      const palm = new Mesh(P.hand, skin);
+      palm.scale.set(0.9, 1.35, 0.5);
+      palm.position.set(0.248, 1.04, -0.08);
+      const halo = new Sprite(new SpriteMaterial({ map: glow(), transparent: true, depthWrite: false }));
+      halo.scale.set(0.34, 0.34, 1);
+      halo.position.set(0.248, 1.05, -0.06);
+      g.add(palm, halo);
+      continue;
+    }
+    const elbow: [number, number, number] = [s * 0.255, 0.3, atTable ? -0.13 : 0];
+    const wrist: [number, number, number] = atTable ? [s * 0.13, 0.345, -0.42] : [s * 0.08, 0.2, -0.22];
+    g.add(limb(shoulder, elbow, 0.048, jacket), limb(elbow, wrist, 0.038, jacket));
+    const palm = new Mesh(P.hand, skin);
+    palm.scale.set(1, 0.6, 1.35);
+    palm.position.set(wrist[0] * 0.9, wrist[1] - 0.015, wrist[2] - 0.055);
+    g.add(palm);
+  }
   g.traverse((o) => {
     if ((o as Mesh).isMesh) (o as Mesh).castShadow = true;
   });
@@ -308,10 +433,10 @@ export class PeopleLayer {
     if (!name) return;
     // In a meeting the host sits at the table with everyone; a teacher stands at the board.
     const h = this.hostSeat;
-    const t = h ? seated(`teacher:${name}`, false) : standing(`teacher:${name}`);
+    const t = h ? seatedAtMeeting(`teacher:${name}`, false, true) : standing(`teacher:${name}`);
     t.position.copy(h ? h.pos : this.teacherSpot);
     t.rotation.y = h ? h.ry : 0.55;
-    if (h) t.add(nameCard(name));
+    if (h) t.add(tableCard(name));
     const tag = label(name, false, 0.17);
     tag.position.set(0, h ? 1.12 : 2.05, 0);
     tag.visible = this.showNames;
@@ -337,8 +462,11 @@ export class PeopleLayer {
       const cur = this.avatars.get(p.uid);
       if (cur && cur.hand === p.hand && cur.name === p.name) continue;
       if (cur) this.group.remove(cur.g);
-      const g = seated(p.uid, p.hand);
-      g.add(nameCard(p.name));
+      const meeting = this.hostSeat !== null;
+      const g = meeting ? seatedAtMeeting(p.uid, p.hand, Boolean(seat.table)) : seated(p.uid, p.hand);
+      // In a meeting only the seats at the table have somewhere to put a card.
+      if (!meeting) g.add(nameCard(p.name));
+      else if (seat.table) g.add(tableCard(p.name));
       g.position.copy(seat.pos);
       g.rotation.y = seat.ry;
       const tag = label(p.name.split(' ')[0], p.hand);
