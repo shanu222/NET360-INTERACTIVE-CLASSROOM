@@ -10,3 +10,4 @@ dist
 *.keystore
 keystore.properties
 .playwright-mcp/
+.kotlin/
