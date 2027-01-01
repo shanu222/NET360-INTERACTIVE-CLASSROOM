@@ -4,6 +4,7 @@ import { BOARD_TEX, ClassroomScene, type Rect, type View } from './scene.ts';
 import type { PersonInRoom } from './people.ts';
 import { fontsReady } from './textures.ts';
 import { prepareRoomArt } from './room.ts';
+import { prepareMeetingArt } from './meetingRoom.ts';
 
 export interface ZoomCommand {
   /** 0 = from the desk, 1 = the board fills the screen. */
@@ -74,7 +75,7 @@ export default function Classroom3D({
     let sc: ClassroomScene | null = null;
     let cancelled = false;
     void fontsReady()
-      .then(() => prepareRoomArt())
+      .then(() => (table ? prepareMeetingArt() : prepareRoomArt()))
       .then(() => {
       if (cancelled || !hostRef.current) return;
       sc = new ClassroomScene(hostRef.current, view, students, table);

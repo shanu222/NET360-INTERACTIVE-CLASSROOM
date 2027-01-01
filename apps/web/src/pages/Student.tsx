@@ -1,17 +1,18 @@
-import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { BoardRenderer } from '@net360/board-engine';
 import { useClassroom } from '../lib/classroom.ts';
 import { useIdle, usePageInfo } from '../lib/hooks.ts';
 import { useSaveNotes } from '../lib/notes.ts';
-import { Classroom3D, can3d, prefers3d, useRoomPlan } from '../lib/webgl.ts';
+import { Classroom3D, can3d, prefers3d, useOpenMeetingRoom, useRoomPlan } from '../lib/webgl.ts';
 import { Environment } from '../components/Environment.tsx';
 import { Stage, useBoardView } from '../components/Stage.tsx';
 import { Icon } from '../components/Icons.tsx';
 import type { ZoomCommand } from '../three/Classroom3D.tsx';
 import { codeFor, guestKey, lastName } from '../lib/code.ts';
 import { Navigate } from 'react-router-dom';
+import { ReportDialog, useBlockHost } from '../components/Safety.tsx';
 import { ChatPop, ChatThread, useIncoming, useUnread } from '../components/Chat.tsx';
 import { useClassAudio } from '../lib/audio.ts';
 import { AddSlides, ScreenStage, SlideNav, useSlideUpload } from '../components/Present.tsx';
@@ -115,14 +116,19 @@ export default function Student() {
   const teacherTalking =
     sound.teacherLive && [...sound.speaking].some((id) => id !== room.welcome?.me.uid && !room.people.some((p) => p.uid === id));
   const me = room.welcome?.me.uid;
-  const unread = useUnread(room.chats, me, () => 'teacher', chatOpen ? 'teacher' : null);
+  // Safety: report anyone or anything here, and block the host's private messages.
+  const [hostBlocked, setHostBlocked] = useBlockHost(sessionId);
+  const [report, setReport] = useState<{ about?: string; message?: ChatMessage } | null>(null);
+  const shownChats = useMemo(() => (hostBlocked ? room.chats.filter((m) => m.from === me) : room.chats), [room.chats, hostBlocked, me]);
+  const unread = useUnread(shownChats, me, () => 'teacher', chatOpen ? 'teacher' : null);
   const teacherUid = room.chats.find((m) => m.from !== me)?.from ?? room.chats.find((m) => m.from === me && m.to)?.to ?? '';
   const [pop, setPop] = useState<ChatMessage | null>(null);
-  useIncoming(room.chats, me, (m) => !chatOpen && setPop(m));
+  useIncoming(room.chats, me, (m) => !chatOpen && !hostBlocked && setPop(m));
   const view = useBoardView(room.board);
   // Slides come up large: from the classroom, a presentation switches to the flat board,
   // and back to the classroom when the teacher returns to the whiteboard.
   const [in3d, setIn3d] = useState(() => prefers3d() && view.mode === 'board');
+  useOpenMeetingRoom(room.welcome?.session.kind, view.mode === 'board', () => setIn3d(true));
   const autoFlat = useRef(false);
   const lastMode = useRef(view.mode);
   useEffect(() => {
@@ -238,6 +244,9 @@ export default function Student() {
                     {info && (
                       <li className="mates__teacher">
                         {info.teacherName} <small>Host</small>
+                        <button className="mates__report" aria-label={`Report ${info.teacherName}`} title="Report" onClick={() => setReport({ about: 'host' })}>
+                          <Icon.flag />
+                        </button>
                       </li>
                     )}
                     {[...room.people]
@@ -248,6 +257,11 @@ export default function Student() {
                           {p.uid === room.welcome?.me.uid && <small>You</small>}
                           {p.hand && <small className="mates__hand">Hand up</small>}
                           {sound.speaking.has(p.uid) && <small className="mates__talk">Speaking</small>}
+                          {p.uid !== me && (
+                            <button className="mates__report" aria-label={`Report ${p.name}`} title="Report" onClick={() => setReport({ about: p.uid })}>
+                              <Icon.flag />
+                            </button>
+                          )}
                         </li>
                       ))}
                   </ul>
@@ -257,7 +271,7 @@ export default function Student() {
           </span>
         )}
         {can3d() && (
-          <button className="topline__btn" onClick={toggle3d} aria-label={in3d ? 'Show the board only' : 'Show the classroom'} title={in3d ? 'Board only' : 'Classroom view'}>
+          <button className="topline__btn" onClick={toggle3d} aria-label={in3d ? 'Show the board only' : plan3d.table ? 'Show the meeting room' : 'Show the classroom'} title={in3d ? 'Board only' : plan3d.table ? 'Meeting room view' : 'Classroom view'}>
             {in3d ? <Icon.board /> : <Icon.cube />}
           </button>
         )}
@@ -284,6 +298,14 @@ export default function Student() {
                     {in3d ? <Icon.board /> : <Icon.cube />} {in3d ? 'Board only' : '3D room view'}
                   </button>
                 )}
+                <button
+                  onClick={() => {
+                    setMenu(false);
+                    setReport({});
+                  }}
+                >
+                  <Icon.flag /> Report a problem
+                </button>
               </motion.div>
             )}
           </AnimatePresence>
@@ -386,12 +408,25 @@ export default function Student() {
                 <strong>{info?.teacherName ?? 'Host'}</strong>
                 <small>Private — only the host sees these messages</small>
               </span>
+              {!hostBlocked && (
+                <button aria-label="Block messages from the host" title="Block messages from the host" onClick={() => setHostBlocked(true)}>
+                  <Icon.block />
+                </button>
+              )}
               <button aria-label="Close" onClick={() => setChatOpen(false)}>
                 <Icon.close />
               </button>
             </div>
+            {hostBlocked ? (
+              <div className="chat__blocked">
+                <p>You’ve blocked messages from the host in this meeting. You won’t see what they write to you.</p>
+                <button className="btn btn--ghost btn--sm" onClick={() => setHostBlocked(false)}>
+                  Unblock
+                </button>
+              </div>
+            ) : (
             <ChatThread
-              messages={room.chats}
+              messages={shownChats}
               me={me}
               placeholder="Write to the host…"
               empty="Ask a question or say hello."
@@ -403,7 +438,9 @@ export default function Student() {
               onRetry={room.retryChat}
               onTyping={() => room.sendTyping()}
               onSeen={(at) => room.markSeen(at)}
+              onReport={(m) => setReport({ message: m })}
             />
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -452,6 +489,20 @@ export default function Student() {
         )}
       </AnimatePresence>
 
+      {report && (
+        <ReportDialog
+          socket={room.socket}
+          message={report.message}
+          choices={[
+            { value: 'content', label: 'What’s on the board or screen' },
+            { value: 'host', label: `${info?.teacherName ?? 'The host'} (host)` },
+            ...room.people.filter((p) => p.uid !== me).map((p) => ({ value: p.uid, label: p.name })),
+          ].sort((a, b) => Number(b.value === report.about) - Number(a.value === report.about))}
+          after="You can block the host’s messages in the chat, or leave at any time."
+          onClose={() => setReport(null)}
+        />
+      )}
+
       {room.status === 'ended' && (
         <Ended
           info={info}
@@ -468,7 +519,7 @@ export default function Student() {
       {room.status === 'error' && !/NOT_STARTED/.test(room.error ?? '') && (
         <div className="veil">
           <div className="veil__card">
-            <h2>Couldn't join</h2>
+            <h2>{/removed from this meeting/i.test(room.error ?? '') ? 'You were removed' : 'Couldn’t join'}</h2>
             <p>{friendly(room.error)}</p>
             {room.status === 'error' && /sign in|lost the connection/i.test(friendly(room.error) + (room.error ?? '')) && (
               <button className="btn btn--primary btn--wide" onClick={() => window.location.reload()}>
@@ -494,26 +545,27 @@ export default function Student() {
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }}
           >
-            <Classroom3D
+            {/* Wait to know what it is: a meeting never shows a classroom first. */}
+            {info && <Classroom3D
               view="student"
               students={plan3d.students} table={plan3d.table}
               board={room.board}
               people={room.people}
               teacherName={info?.teacherName ?? null}
-              hideUid={room.welcome?.me.uid}
+              hideUid={plan3d.table ? undefined : room.welcome?.me.uid}
               seat={room.people.find((p) => p.uid === room.welcome?.me.uid)?.seat ?? null}
               zoom={zoomCmd}
               onZoom={(t) => setAtBoard(t > 0.5)}
               onRenderer={setRenderer}
             >
               {onBoard}
-            </Classroom3D>
+            </Classroom3D>}
           </motion.div>
         </Suspense>
         {controls}
         <div className={`zoombar ${idle ? 'is-idle' : ''}`} role="group" aria-label="View">
           <button className={!atBoard ? 'is-on' : ''} onClick={() => zoomTo(0)}>
-            <Icon.desk /> {plan3d.table ? 'My seat' : 'My desk'}
+            <Icon.desk /> {plan3d.table ? 'Table' : 'My desk'}
           </button>
           <button className={atBoard ? 'is-on' : ''} onClick={() => zoomTo(1)}>
             <Icon.zoom /> Board
@@ -525,7 +577,7 @@ export default function Student() {
   }
 
   return (
-    <Environment variant="full" entering={entering}>
+    <Environment variant="full" entering={entering} meeting={plan3d.table}>
       <div className="stagebox">
         <Stage board={room.board} view={view} browse onRenderer={setRenderer} />
       </div>
@@ -552,6 +604,7 @@ function ToWaiting({ code }: { code: string | null }) {
 export function friendly(msg: string | null, who: 'student' | 'teacher' = 'student'): string {
   if (!msg) return 'Please try again in a moment.';
   if (/NOT_STARTED/.test(msg)) return 'It hasn’t started yet. You’ll go to the waiting page.';
+  if (/removed from this meeting/i.test(msg)) return 'The host removed you from this meeting. Only the host can let you back in.';
   if (/class is full/i.test(msg)) return 'This meeting is full (500 people). Ask the host to start another one.';
   if (/wrong class code|class code/i.test(msg)) return 'That code doesn’t match. Use the code the host shared with you.';
   if (/your name|join again/i.test(msg)) return 'Please enter your name and the code again.';

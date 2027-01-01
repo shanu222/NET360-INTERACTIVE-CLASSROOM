@@ -16,8 +16,9 @@ import { Icon } from '../components/Icons.tsx';
 import { StatusPill, friendly } from './Student.tsx';
 import { words } from '../lib/words.ts';
 import { Ended } from '../components/Ended.tsx';
-import { Classroom3D, can3d, prefers3d, useRoomPlan } from '../lib/webgl.ts';
+import { Classroom3D, can3d, prefers3d, useOpenMeetingRoom, useRoomPlan } from '../lib/webgl.ts';
 import { Lobby } from '../components/Lobby.tsx';
+import { ReportDialog } from '../components/Safety.tsx';
 import { ChatPop, ChatThread, useIncoming, useUnread } from '../components/Chat.tsx';
 import { useClassAudio } from '../lib/audio.ts';
 import { AddSlides, ScreenStage, useSlideUpload } from '../components/Present.tsx';
@@ -51,7 +52,8 @@ export default function Teacher() {
   const [hist, setHist] = useState({ undo: false, redo: false });
   const [writing, setWriting] = useState(false);
   const [panel, setPanel] = useState<'join' | 'class' | 'pen' | 'chat' | 'present' | null>(() => {
-    // First class on this computer: show how to connect the writing tablet.
+    // First class on this computer: show how to connect the writing tablet (not on a phone, where it covers the room).
+    if (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) < 600) return null;
     try {
       if (localStorage.getItem('n360.penIntro')) return null;
       localStorage.setItem('n360.penIntro', '1');
@@ -64,6 +66,7 @@ export default function Teacher() {
   const [thread, setThread] = useState<string | null>(null);
   // 'room': the 3D classroom, writing straight onto its board · 'board': the large flat board
   const [mode, setMode] = useState<'room' | 'board'>(() => (prefers3d() ? 'room' : 'board'));
+  useOpenMeetingRoom(room.welcome?.session.kind, true, () => setMode('room'));
   // Walking around the 3D classroom (writing pauses while walking).
   const [walking, setWalking] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -220,6 +223,9 @@ export default function Teacher() {
   useIncoming(room.chats, me, (m) => {
     if (!(panel === 'chat' && thread === m.from)) setPop(m);
   });
+  // Looking after the room: remove someone, or report a person or a message.
+  const [person, setPerson] = useState<{ uid: string; name: string } | null>(null);
+  const [report, setReport] = useState<{ uid: string; name: string; message?: ChatMessage } | null>(null);
   const isTyping = (uid: string) => (room.typing[uid] ?? 0) > Date.now();
   const chatWith = (uid: string) => {
     setThread(uid);
@@ -588,6 +594,9 @@ export default function Teacher() {
                         <strong>{threads.find((t) => t.uid === thread)?.name ?? 'Participant'}</strong>
                         <small>{isTyping(thread) ? 'typing…' : threads.find((t) => t.uid === thread)?.online ? `In the ${w.thing}` : `Left the ${w.thing}`}</small>
                       </span>
+                      <button aria-label="Remove or report" title="Remove or report" onClick={() => setPerson({ uid: thread, name: threads.find((t) => t.uid === thread)?.name ?? 'Participant' })}>
+                        <Icon.more />
+                      </button>
                     </div>
                     <ChatThread
                       messages={room.chats.filter((m) => otherOf(m) === thread)}
@@ -602,6 +611,7 @@ export default function Teacher() {
                       onRetry={room.retryChat}
                       onTyping={() => room.sendTyping(thread)}
                       onSeen={(at) => room.markSeen(at, thread)}
+                      onReport={(m) => setReport({ uid: m.from, name: m.fromName, message: m })}
                     />
                   </>
                 ) : (
@@ -733,9 +743,27 @@ export default function Teacher() {
                             {canSpeak(room.audio, r.uid) ? <Icon.mic /> : <Icon.micOff />}
                           </button>
                         )}
+                        <button className="roster__mic" onClick={() => setPerson({ uid: r.uid, name: r.name })} title={`Remove or report ${r.name}`} aria-label={`Remove or report ${r.name}`}>
+                          <Icon.more />
+                        </button>
                       </li>
                     ))}
                 </ul>
+                {room.removed.length > 0 && (
+                  <>
+                    <p className="panel__label panel__label--gap">Removed · {room.removed.length}</p>
+                    <ul className="roster">
+                      {room.removed.map((r) => (
+                        <li key={r.uid}>
+                          <span className="roster__gone">{r.name}</span>
+                          <button className="btn btn--ghost btn--sm" onClick={() => room.socket?.emit('allowBack', r.uid)}>
+                            Let back in
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -829,6 +857,47 @@ export default function Teacher() {
         </AnimatePresence>
       </div>
 
+      {person && (
+        <div className="veil veil--sheet" onClick={() => setPerson(null)}>
+          <div className="veil__card" role="dialog" aria-modal="true" aria-labelledby="person-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="person-title">{person.name}</h2>
+            <p>Removing blocks this person: they leave now and can’t come back unless you let them.</p>
+            {room.roster.some((r) => r.uid === person.uid) && (
+              <button
+                className="btn btn--danger btn--wide"
+                onClick={() => {
+                  room.socket?.emit('removePerson', person.uid);
+                  setPerson(null);
+                }}
+              >
+                <Icon.block /> Remove and block
+              </button>
+            )}
+            <button
+              className="btn btn--ghost btn--wide"
+              onClick={() => {
+                setReport(person);
+                setPerson(null);
+              }}
+            >
+              <Icon.flag /> Report to Meeto360
+            </button>
+            <button className="btn btn--ghost btn--wide" onClick={() => setPerson(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {report && (
+        <ReportDialog
+          socket={room.socket}
+          choices={[{ value: report.uid, label: report.name }]}
+          message={report.message}
+          after={`You can also remove this person from the ${w.thing}.`}
+          onClose={() => setReport(null)}
+        />
+      )}
+
       {confirmEnd && (
         <div className="veil" onClick={() => setConfirmEnd(false)}>
           <div className="veil__card" onClick={(e) => e.stopPropagation()}>
@@ -856,7 +925,7 @@ export default function Teacher() {
     return (
       <div className={`stage3d stage3d--teacher tool-${pen.tool}`}>
         <Suspense fallback={<div className="stage3d__loading" />}>
-          <Classroom3D
+          {info && <Classroom3D
             view="teacher"
             students={plan3d.students} table={plan3d.table}
             board={room.board}
@@ -869,7 +938,7 @@ export default function Teacher() {
               if (pi) pi.onHistory = (u, r) => setHist({ undo: u, redo: r });
             }}
             onRenderer={setRenderer}
-          />
+          />}
         </Suspense>
         {body}
         {walking && (
@@ -883,5 +952,5 @@ export default function Teacher() {
       </div>
     );
   }
-  return <Environment variant="console">{body}</Environment>;
+  return <Environment variant="console" meeting={plan3d.table}>{body}</Environment>;
 }

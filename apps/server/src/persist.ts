@@ -3,6 +3,7 @@ import type { BoardState, ChatMessage } from '@net360/protocol';
 import { config, dbEnabled, r2Enabled } from './config.ts';
 import { query, write } from './db.ts';
 import { boardKey, deleteObject, getObject, listKeys, putObject } from './storage.ts';
+import { KEEP_MS } from './reports.ts';
 import { store, type Session } from './store.ts';
 
 /** D1 stores values up to 2 MB; stay safely under it. */
@@ -64,6 +65,13 @@ export const persist = {
     ]);
   },
 
+  /** The host removed someone, or let them back in. */
+  removed(s: Session, uid: string) {
+    const name = s.removed.get(uid);
+    if (name === undefined) write(`DELETE FROM session_removed WHERE session_id = ? AND uid = ?`, [s.info.id, uid]);
+    else write(`INSERT OR REPLACE INTO session_removed (session_id, uid, name) VALUES (?, ?, ?)`, [s.info.id, uid, name]);
+  },
+
   /** The board changed; it will be snapshotted on the next tick. */
   boardChanged(s: Session) {
     if (dbEnabled) dirty.add(s.info.id);
@@ -84,7 +92,7 @@ export const persist = {
 export async function erase(sessionId: string) {
   dirty.delete(sessionId);
   if (!dbEnabled) return;
-  for (const table of ['board_snapshots', 'chat_messages', 'session_participants', 'hand_raises', 'session_settings', 'session_kind', 'session_schedule', 'session_limits']) {
+  for (const table of ['board_snapshots', 'chat_messages', 'session_participants', 'hand_raises', 'session_settings', 'session_kind', 'session_schedule', 'session_limits', 'session_removed']) {
     await query(`DELETE FROM ${table} WHERE session_id = ?`, [sessionId]).catch((e) => console.error(`[db] erase ${table}:`, (e as Error).message));
   }
   await query(`DELETE FROM class_sessions WHERE id = ?`, [sessionId]).catch((e) => console.error('[db] erase session:', (e as Error).message));
@@ -118,7 +126,8 @@ export async function purgeOld(): Promise<number> {
     }
     await query(`DELETE FROM session_participants`);
     await query(`DELETE FROM hand_raises`);
-    for (const t of ['board_snapshots', 'chat_messages', 'session_settings', 'session_kind', 'session_schedule', 'session_limits']) {
+    await query(`DELETE FROM reports WHERE at < ?`, [now - KEEP_MS]);
+    for (const t of ['board_snapshots', 'chat_messages', 'session_settings', 'session_kind', 'session_schedule', 'session_limits', 'session_removed']) {
       await query(`DELETE FROM ${t} WHERE session_id NOT IN (SELECT id FROM class_sessions)`);
     }
   } catch (e) {
@@ -274,6 +283,11 @@ export async function restoreLiveSessions(): Promise<number> {
       },
       board,
     );
+    try {
+      for (const p of await query<{ uid: string; name: string }>(`SELECT uid, name FROM session_removed WHERE session_id = ?`, [r.id])) restored.removed.set(p.uid, p.name);
+    } catch (e) {
+      console.error(`[db] could not read who was removed from ${r.code}:`, (e as Error).message);
+    }
     // Bring the class's private messages back too.
     try {
       const msgs = await query<{ id: string; from_uid: string; from_name: string; to_uid: string; text: string; at: number }>(

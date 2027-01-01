@@ -224,6 +224,7 @@ Shared content is temporary and belongs to the meeting:
 | Shared screens, voice | Streamed live through LiveKit; never recorded | Not stored |
 | Whiteboard, private messages | D1 / R2, only so a live meeting survives a server update | Erased when the meeting ends (or after 12 hours idle) |
 | Attendance, raised hands | Not recorded | — |
+| Reports (who, about whom, reason, the reported message) | D1 (`reports`); read at `/api/admin/reports` with the RTL admin key, whose SHA-256 is `ADMIN_API_KEY_SHA256` on Railway | 90 days |
 | A scheduled meeting's name, time and code | D1, so it survives server updates | Erased when it ends, is cancelled or expires |
 
 Each screen fetches any remaining slides when the meeting ends, so participants can still save their notes as a PDF on their own device. The server clears leftovers from earlier versions on start and every hour (old slide images and boards in R2, attendance rows in D1).

@@ -18,6 +18,7 @@ export function ChatThread({
   onRetry,
   onTyping,
   onSeen,
+  onReport,
   autoFocus,
 }: {
   messages: ChatItem[];
@@ -33,6 +34,8 @@ export function ChatThread({
   onTyping: () => void;
   /** I've now read the other person's messages up to `at`. */
   onSeen: (at: number) => void;
+  /** Report a message from the other person. */
+  onReport: (m: ChatMessage) => void;
   autoFocus?: boolean;
 }) {
   const [text, setText] = useState('');
@@ -97,6 +100,11 @@ export function ChatThread({
               {m.failed && (
                 <button className="bubble__retry" onClick={() => onRetry(m.id)}>
                   Not sent · Tap to try again
+                </button>
+              )}
+              {!mine && (
+                <button className="bubble__report" onClick={() => onReport(m)}>
+                  Report
                 </button>
               )}
               {m.id === lastSeenMine && <em className="bubble__seen">Seen</em>}

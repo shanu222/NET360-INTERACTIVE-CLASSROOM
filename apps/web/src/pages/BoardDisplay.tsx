@@ -6,7 +6,7 @@ import { useClassroom } from '../lib/classroom.ts';
 import { useIdle, usePageInfo, useWakeLock } from '../lib/hooks.ts';
 import { joinUrl } from '../lib/api.ts';
 import { Environment } from '../components/Environment.tsx';
-import { Classroom3D, can3d, roomStudents } from '../lib/webgl.ts';
+import { Classroom3D, can3d, useRoomPlan } from '../lib/webgl.ts';
 import { friendly } from './Student.tsx';
 import { Code, QR } from '../components/QR.tsx';
 import { Icon } from '../components/Icons.tsx';
@@ -22,6 +22,7 @@ export default function BoardDisplay() {
   const { sessionId } = useParams();
   const [params] = useSearchParams();
   const room = useClassroom(sessionId, { boardKey: params.get('k') ?? undefined });
+  const plan3d = useRoomPlan(room.welcome?.session, room.people);
   const [renderer, setRenderer] = useState<BoardRenderer | null>(null);
   const pg = usePageInfo(room.board, renderer);
   const view = useBoardView(room.board);
@@ -95,12 +96,12 @@ export default function BoardDisplay() {
     <div className="stage3d stage3d--display">
       {!flat ? (
         <Suspense fallback={<div className="stage3d__loading" />}>
-          <Classroom3D view="display" students={roomStudents(info?.size, room.people)} board={room.board} people={room.people} teacherName={info?.teacherName ?? null} onRenderer={setRenderer}>
+          {info && <Classroom3D view="display" students={plan3d.students} table={plan3d.table} board={room.board} people={room.people} teacherName={info?.teacherName ?? null} onRenderer={setRenderer}>
             {onBoard}
-          </Classroom3D>
+          </Classroom3D>}
         </Suspense>
       ) : (
-        <Environment variant="display">
+        <Environment variant="display" meeting={plan3d.table}>
           <div className="stagebox stagebox--tv">
             <Stage board={room.board} view={view} overlay={onBoard} onRenderer={setRenderer} showFull={false} />
           </div>

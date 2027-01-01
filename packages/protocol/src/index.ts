@@ -436,6 +436,22 @@ export interface RosterEntry {
 
 export interface Me { uid: string; name: string; clientId: string }
 
+/** Why someone is reporting a person or something shown in a meeting. */
+export const REPORT_REASONS = ['Harassment or bullying', 'Hate or threats', 'Sexual content', 'Violence or self-harm', 'A child may be at risk', 'Spam or scam', 'Something else'] as const;
+
+/** A report, made from inside a meeting. */
+export interface ReportInput {
+  /** A person's uid, 'host', or 'content' (the board, slides or a shared screen). */
+  about: string;
+  /** The message being reported, if it is one. */
+  messageId?: string;
+  reason: string;
+  note?: string;
+}
+
+/** Someone the host removed. They can't come back until the host allows it. */
+export interface RemovedPerson { uid: string; name: string }
+
 /** A private message between the teacher and one student. */
 export interface ChatMessage {
   id: string;
@@ -529,6 +545,8 @@ export interface ServerToClient {
   notice: (text: string) => void;
   /** The class audio moved to another server: join it again. */
   mediaMove: () => void;
+  /** Teacher only: who has been removed. */
+  removed: (list: RemovedPerson[]) => void;
 }
 
 /** Client → server */
@@ -555,6 +573,12 @@ export interface ClientToServer {
   audioOpen: (open: boolean) => void;
   /** Teacher: let one student speak, or mute them. */
   allowSpeak: (msg: { uid: string; allow: boolean }) => void;
+  /** Teacher: remove a person and keep them out. */
+  removePerson: (uid: string) => void;
+  /** Teacher: let a removed person join again. */
+  allowBack: (uid: string) => void;
+  /** Report a person, a message or what is being shown, to the Meeto360 team. */
+  report: (r: ReportInput, ack: (r: { ok: true } | { error: string }) => void) => void;
   /** Teacher: mute every student at once. */
   muteAll: () => void;
   /** Student: ask to present (true) or withdraw / stop presenting (false). */

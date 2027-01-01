@@ -36,6 +36,8 @@ jobs:
         run: npm run test:schedule
       - name: Plans test — free class, paid plans, webhook, audio backup, account deletion
         run: npm run test:billing
+      - name: Safety test — reports, removing and blocking, admin review
+        run: npm run test:safety
 
   server-image:
     runs-on: ubuntu-latest

@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { SignIn } from '../components/SignIn.tsx';
 import { Lobby } from '../components/Lobby.tsx';
+import { Agree, useTerms } from '../components/Safety.tsx';
 import { Icon } from '../components/Icons.tsx';
 import { MyMeetings, ScheduleFields, Scheduled, planProblem, planTime, type Plan } from '../components/Meetings.tsx';
 import { nextSlot, toInputs } from '../lib/when.ts';
@@ -40,6 +41,7 @@ export default function Home() {
   const [size, setSize] = useState<number>(() =>
     remembered('n360.size', (v) => ((CLASS_SIZES as readonly number[]).includes(Number(v)) ? Number(v) : null), CLASS_SIZES[0]),
   );
+  const terms = useTerms();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [when, setWhen] = useState<'now' | 'later'>(() => (params.has('schedule') ? 'later' : 'now'));
@@ -219,7 +221,8 @@ export default function Home() {
               </button>
             </div>
             {when === 'later' && <ScheduleFields plan={plan} onChange={setPlan} />}
-            <button className="btn btn--primary btn--wide" disabled={busy || title.trim().length < 2 || (when === 'later' && !!planProblem(plan))}>
+            <Agree agreed={terms.agreed} onChange={terms.setAgreed} />
+            <button className="btn btn--primary btn--wide" disabled={busy || !terms.agreed || title.trim().length < 2 || (when === 'later' && !!planProblem(plan))}>
               {when === 'later' ? (busy ? 'Scheduling…' : `Schedule ${thing}`) : busy ? `Opening your ${thing}…` : `Start ${thing}`}
             </button>
             {err && <p className="form-error">{err}</p>}
