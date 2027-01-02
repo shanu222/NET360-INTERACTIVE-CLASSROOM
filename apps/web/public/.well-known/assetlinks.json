@@ -7,7 +7,9 @@
       "namespace": "android_app",
       "package_name": "com.sustainablesolution360.meeto360",
       "sha256_cert_fingerprints": [
-        "2D:FE:9D:1B:83:8C:5A:08:25:2B:3F:A9:2E:E4:67:DC:AD:3E:E8:79:7A:19:38:0C:3E:B7:58:CE:CD:9E:A2:ED"
+        "1C:6A:49:68:F0:CA:A5:2D:A8:9D:C7:F0:C5:BE:52:8A:42:84:D6:A4:2F:8B:5D:A8:13:27:10:0F:22:C1:83:57",
+        "97:31:8F:1D:00:CB:5A:F5:9A:6B:B1:2F:BC:24:DD:0F:FC:F1:CE:37:30:22:DE:04:2B:57:81:A6:70:02:FD:C8",
+        "E3:16:BE:43:E1:12:80:16:E0:D8:4C:40:03:F8:31:C8:C6:D8:AD:EC:C8:2C:7F:E3:5D:3E:BA:8F:E0:D9:9E:C5"
       ]
     }
   }

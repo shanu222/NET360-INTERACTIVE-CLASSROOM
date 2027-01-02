@@ -369,14 +369,12 @@ export interface Plan {
   name: string;
   /** Most people in one meeting or class. */
   people: number;
-  /** US dollars a month (the app shows Google Play's own local price). */
-  usd: number;
 }
-/** What hosts can buy, smallest first. Joining is always free. */
+/** What hosts can buy, smallest first. Prices live in Google Play only. Joining is always free. */
 export const PLANS: readonly Plan[] = [
-  { id: 'starter', name: 'Starter', people: 60, usd: 9.99 },
-  { id: 'pro', name: 'Pro', people: 150, usd: 19.99 },
-  { id: 'campus', name: 'Campus', people: 500, usd: 49.99 },
+  { id: 'starter', name: 'Starter', people: 60 },
+  { id: 'pro', name: 'Pro', people: 150 },
+  { id: 'campus', name: 'Campus', people: 500 },
 ];
 export const planById = (id: string | null | undefined) => PLANS.find((p) => p.id === id);
 /** Every host's first class is free, within these limits. */

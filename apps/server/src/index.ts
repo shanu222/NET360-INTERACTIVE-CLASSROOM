@@ -58,7 +58,7 @@ app.use(express.json({ limit: '64kb' }));
 /* ------------------------------------------------------------------ */
 
 app.get('/api/config', (_req, res) => {
-  res.json({ authMode, media: mediaEnabled, billing: { ready: billingReady, androidKey: config.billing.androidKey || null } });
+  res.json({ authMode, media: mediaEnabled, billing: { ready: billingReady, androidKey: config.billing.androidKey || null, appUrl: config.billing.appUrl } });
 });
 
 /** Slide images (public, unguessable names; cached forever). */

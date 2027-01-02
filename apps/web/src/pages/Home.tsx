@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { CLASS_SIZES, CODE_ALPHABET, FREE_CLASS, planById, type BillingState, type SessionKind } from '@net360/protocol';
+import { CLASS_SIZES, CODE_ALPHABET, FREE_CLASS, PLANS, planById, type BillingState, type SessionKind } from '@net360/protocol';
 import { useAuth } from '../lib/auth.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { SignIn } from '../components/SignIn.tsx';
@@ -166,14 +166,6 @@ export default function Home() {
                 Sign out
               </button>
             </div>
-            {billing?.enforced && (
-              <div className="planline">
-                <span>
-                  {myPlan ? <><b>{myPlan.name}</b> plan: up to {myPlan.people} people</> : billing.freeUsed ? 'You have used your free class.' : <>Your first one is free: up to {FREE_CLASS.people} people, {FREE_CLASS.minutes} minutes</>}
-                </span>
-                <Link to="/plans">{myPlan ? 'My plan' : 'Plans'}</Link>
-              </div>
-            )}
             <div className="kindpick" role="radiogroup" aria-label="What are you hosting?">
               {(['meeting', 'class'] as const).map((k) => (
                 <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'is-on' : ''} onClick={() => setKind(k)}>
@@ -234,6 +226,22 @@ export default function Home() {
           </form>
         )}
         {tab === 'create' && ready && user && <MyMeetings headers={headers} refresh={refresh} />}
+        <Link className="planlink" to="/plans">
+          <Icon.users />
+          <span>
+            <strong>{myPlan ? `Your plan: ${myPlan.name}` : 'Plans for hosts'}</strong>
+            <small>
+              {myPlan
+                ? `Up to ${myPlan.people} people in each meeting or class`
+                : billing?.enforced
+                  ? billing.freeUsed
+                    ? 'You have used your free class. Choose a plan to host more.'
+                    : `Your first one is free: up to ${FREE_CLASS.people} people, ${FREE_CLASS.minutes} minutes`
+                  : PLANS.map((p) => `${p.name} ${p.people}`).join(' · ') + ' people'}
+            </small>
+          </span>
+          <b>{myPlan ? 'My plan' : 'See plans'}</b>
+        </Link>
         <p className="plans__legal">
           <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link>
           {user && <> · <Link to="/delete-account">Delete account</Link></>}
