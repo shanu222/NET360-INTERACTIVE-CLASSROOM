@@ -85,7 +85,7 @@ async function main() {
   ali.sock.emit('b', { t: 's', id: 'x2', pg: 1, st: { tool: 'pen', c: '#fff', w: 4 }, p: [0, 0, 100] });
   await sleep(300);
   check(sara.state.evs.length === n, 'the presenting student still cannot write on the board');
-  const forged = `${session.id.replace(/./, 'Z')}/abcdefghij.jpg`;
+  const forged = `${session.id.replace(/./, (c) => (c === 'Z' ? 'Y' : 'Z'))}/abcdefghij.jpg`;
   ali.sock.emit('b', { t: 'sl', imgs: [forged] });
   await sleep(300);
   check(sara.state.evs.length === n, 'slides from another class are refused');
