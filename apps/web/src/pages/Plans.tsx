@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FREE_CLASS, PLANS, planById, type BillingState } from '@net360/protocol';
 import { useAuth } from '../lib/auth.tsx';
@@ -9,14 +9,19 @@ import { Lobby } from '../components/Lobby.tsx';
 import { SignIn } from '../components/SignIn.tsx';
 import { Icon } from '../components/Icons.tsx';
 
-/** Plans for hosts. They are bought in the Android app; the website shows them and uses them. */
+/**
+ * Plans for hosts. They are bought only in the Android app, at Google Play's own price.
+ * The website says what each plan gives, sends people to the app, and uses the plan they have.
+ */
 export default function Plans() {
-  const { ready, user, headers, storeKey } = useAuth();
+  const { ready, user, headers, storeKey, appUrl } = useAuth();
   const [state, setState] = useState<BillingState | null>(null);
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
+  const [tries, setTries] = useState(0);
+  const signIn = useRef<HTMLDivElement>(null);
 
   const load = useCallback(
     async (fresh = false) => {
@@ -37,14 +42,18 @@ export default function Plans() {
   useEffect(() => {
     if (!isApp || !user || !storeKey) return;
     let off = false;
+    setOffers(null);
     import('../lib/store.ts')
       .then((m) => m.offers(user.uid, storeKey))
       .then((o) => !off && setOffers(o))
-      .catch(() => !off && setOffers([]));
+      .catch((e) => {
+        console.error('[plans] Google Play:', (e as Error)?.message);
+        if (!off) setOffers([]);
+      });
     return () => {
       off = true;
     };
-  }, [user, storeKey]);
+  }, [user, storeKey, tries]);
 
   const act = async (what: string, run: (m: typeof import('../lib/store.ts')) => Promise<unknown>, done: string) => {
     if (!user || !storeKey) return;
@@ -70,6 +79,8 @@ export default function Plans() {
   const cur = planById(state?.plan);
   const date = state?.renewsAt ? new Date(state.renewsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   const buyable = isApp && Boolean(storeKey) && Boolean(offers?.length);
+  /** In the app, signed in: still asking Google Play for its prices. */
+  const asking = isApp && Boolean(user) && Boolean(storeKey) && offers === null;
 
   return (
     <Lobby>
@@ -98,15 +109,24 @@ export default function Plans() {
                   <strong>{p.name}</strong>
                   <small>Up to {p.people} people in each meeting or class</small>
                 </span>
-                <span className="plans__price">
-                  <b>{offer?.price ?? `$${p.usd.toFixed(2)}`}</b>
-                  <small>a month</small>
-                </span>
+                {offer && (
+                  <span className="plans__price">
+                    <b>{offer.price}</b>
+                    <small>a month</small>
+                  </span>
+                )}
                 {mine ? (
                   <span className="plans__mine">Your plan</span>
                 ) : (
-                  buyable && offer && (
-                    <button className="btn btn--primary btn--sm" disabled={Boolean(busy)} onClick={() => act(p.id, (m) => m.buy(user!.uid, storeKey!, offer), `You now have ${p.name}.`)}>
+                  isApp && (
+                    <button
+                      className="btn btn--primary btn--sm"
+                      disabled={Boolean(busy) || !ready || (Boolean(user) && !offer)}
+                      onClick={() => {
+                        if (!user) signIn.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        else if (offer) void act(p.id, (m) => m.buy(user.uid, storeKey!, offer), `You now have ${p.name}.`);
+                      }}
+                    >
                       {busy === p.id ? 'Opening…' : cur ? 'Switch' : 'Subscribe'}
                     </button>
                   )
@@ -119,9 +139,19 @@ export default function Plans() {
         {note && <p className="plans__note">{note}</p>}
         {err && <p className="form-error">{err}</p>}
 
-        {ready && !user && <SignIn prompt="Sign in to see your plan." />}
+        {ready && !user && isApp && (
+          <div className="plans__signin" ref={signIn}>
+            <SignIn prompt="Sign in to see prices and subscribe. Google Play takes the payment." />
+          </div>
+        )}
 
-        {user && isApp && !buyable && (offers !== null || !storeKey) && <p className="muted small">Plans can’t be bought right now. Please try again later.</p>}
+        {asking && <p className="muted small">Getting prices from Google Play…</p>}
+        {user && isApp && !buyable && !asking && (
+          <p className="muted small">
+            Google Play didn’t send the prices, so plans can’t be bought right now.{' '}
+            {storeKey && <button className="link" onClick={() => setTries((n) => n + 1)}>Try again</button>}
+          </p>
+        )}
         {user && buyable && (
           <>
             <p className="muted small">
@@ -135,17 +165,23 @@ export default function Plans() {
             </div>
           </>
         )}
-        {user && !isApp && (
-          <p className="muted small">
-            {state?.appUrl ? (
-              <>
-                Subscribe in the <a href={state.appUrl}>Meeto360 Android app</a>. Your plan then works here too when you sign in with the same account{user.email ? ` (${user.email})` : ''}.
-              </>
-            ) : (
-              <>Plans will be sold in the Meeto360 Android app, which is coming soon.</>
-            )}
-          </p>
+        {!isApp && ready && (
+          appUrl ? (
+            <>
+              <a className="btn btn--primary btn--wide" href={appUrl} target="_blank" rel="noreferrer">
+                Get the Android app
+              </a>
+              <p className="muted small">
+                Plans are bought in the Meeto360 Android app. Sign in there with the same account{user?.email ? ` (${user.email})` : ''}, and your plan works here too.
+              </p>
+            </>
+          ) : (
+            <p className="plans__soon">
+              <b>The Android app is coming soon to Google Play.</b> Plans are bought there, not on this website. Your plan will work here too.
+            </p>
+          )
         )}
+        {!isApp && ready && !user && <SignIn prompt="Already have a plan? Sign in to see it." />}
         <p className="plans__legal">
           <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
         </p>

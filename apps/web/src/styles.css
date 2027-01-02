@@ -1884,8 +1884,16 @@ svg { display: block; }
 .plans__links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; }
 .plans__legal { margin: 14px 0 0; font-size: 12.5px; color: var(--ink-soft); }
 .plans__legal a { color: inherit; }
-.planline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(42, 33, 25, 0.06); font-size: 13.5px; color: var(--ink-2); }
-.planline a { font-weight: 600; color: var(--oak-dark); white-space: nowrap; }
+.planlink { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 14px; border: 1px solid rgba(42, 33, 25, 0.14); border-radius: 14px; background: rgba(242, 180, 76, 0.14); color: var(--ink-2); text-decoration: none; }
+.planlink:hover { border-color: var(--amber-deep); }
+.planlink svg { width: 20px; height: 20px; flex: none; color: var(--oak-dark); }
+.planlink span { flex: 1; display: grid; gap: 1px; }
+.planlink strong { font-size: 14.5px; }
+.planlink small { font-size: 12.5px; color: var(--ink-soft); }
+.planlink b { font-size: 13.5px; font-weight: 600; color: var(--oak-dark); white-space: nowrap; }
+.plans a.btn { text-decoration: none; }
+.plans__signin { margin-top: 4px; }
+.plans__soon { margin: 0 0 14px; padding: 11px 13px; border-radius: 12px; background: rgba(42, 33, 25, 0.06); font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 .sizes__row button:disabled { opacity: 0.4; cursor: not-allowed; }
 .legal { height: 100dvh; overflow-y: auto; background: var(--ivory); padding: max(28px, env(safe-area-inset-top)) max(22px, calc(50vw - 360px)) 60px; line-height: 1.6; font-size: 16px; color: var(--ink-2); }
 .legal h1 { margin: 22px 0 10px; font-family: var(--serif); font-size: 34px; line-height: 1.15; color: var(--ink); }

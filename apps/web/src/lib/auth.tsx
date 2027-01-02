@@ -40,6 +40,8 @@ interface AuthCtx {
   deleteAccount: () => Promise<void>;
   /** RevenueCat's public key for the Android app (null = plans can't be bought yet). */
   storeKey: string | null;
+  /** The app's Google Play page ('' until it is public). */
+  appUrl: string;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -110,12 +112,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [fb, setFb] = useState<{ app: FirebaseApp; auth: Auth; mod: typeof import('firebase/auth') } | null>(null);
   const [fbUser, setFbUser] = useState<FbUser | null>(null);
   const [storeKey, setStoreKey] = useState<string | null>(null);
+  const [appUrl, setAppUrl] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     let unsub = () => {};
     (async () => {
-      let cfg: { authMode: 'firebase' | 'dev'; media: boolean; billing?: { androidKey: string | null } } = { authMode: 'dev', media: false };
+      let cfg: { authMode: 'firebase' | 'dev'; media: boolean; billing?: { androidKey: string | null; appUrl?: string } } = { authMode: 'dev', media: false };
       try {
         cfg = await (await fetch(apiPath('/api/config'))).json();
       } catch {
@@ -124,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMode(cfg.authMode);
       setMedia(cfg.media);
       setStoreKey(cfg.billing?.androidKey ?? null);
+      setAppUrl(cfg.billing?.appUrl ?? '');
       if (cfg.authMode === 'firebase') {
         if (!fbConfig.apiKey) {
           console.error('Server expects Firebase sign-in, but VITE_FIREBASE_* is not set for the web app.');
@@ -267,8 +271,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fb, fbUser]);
 
   const value = useMemo(
-    () => ({ ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut, deleteAccount, storeKey }),
-    [ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut, deleteAccount, storeKey],
+    () => ({ ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut, deleteAccount, storeKey, appUrl }),
+    [ready, mode, media, user, headers, socketAuth, signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, authError, signInDev, signOut, deleteAccount, storeKey, appUrl],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
